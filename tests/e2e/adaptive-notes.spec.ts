@@ -29,13 +29,17 @@ test("daily evidence is saved separately and the exact full source stays availab
   const id = "a".repeat(64);
   const itemId = "b".repeat(64);
   let checked = false;
+  let checkAttempts = 0;
   await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route => {
     const method = route.request().method();
     if (method === "OPTIONS") return route.fulfill({headers});
     if (method === "POST") {
-      expect(route.request().postDataJSON()).toMatchObject({
+      const submitted = route.request().postDataJSON();
+      if (submitted.kind === "time") return route.fulfill({headers,json:{saved:true}});
+      expect(submitted).toMatchObject({
         kind:"check", skill_id:"physical_changes", item_id:itemId, answer:"no", assisted:false,
       });
+      if (++checkAttempts === 1) return route.fulfill({headers,status:503,json:{detail:"Review unavailable"}});
       checked = true;
       return route.fulfill({headers,json:{saved:true,feedback:{correct:true,assisted:false,explanation:"The substance keeps its composition."}}});
     }
@@ -55,6 +59,9 @@ test("daily evidence is saved separately and the exact full source stays availab
   await expect(page.getByText("Recall from memory",{exact:true})).toBeVisible();
   await expect(page.getByText("Mostly Confident",{exact:true})).toBeVisible();
   await page.getByRole("textbox",{name:"Your answer"}).fill("no");
+  await page.getByRole("button",{name:"Check my answer"}).click();
+  await expect(page.getByRole("alert").filter({hasText:"Your learning level is unchanged"})).toBeVisible();
+  await expect(page.getByRole("textbox",{name:"Your answer"})).toHaveValue("no");
   await page.getByRole("button",{name:"Check my answer"}).click();
   await expect(page.getByRole("status")).toContainText("Correct");
   await page.reload();

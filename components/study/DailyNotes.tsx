@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { ApiRequestError } from "@/lib/apiClient";
 import { PLANNING_PROFICIENCY_OPTIONS } from "@/features/planning/contracts";
 import { saveDailyNotesEvent, type DailyNotesFeedback, type DailyNotesTask } from "@/features/study/api";
 import { NoteLearningText, NotesSourceBadge } from "./NoteLearningBlocks";
@@ -78,8 +79,14 @@ export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpe
         : {kind: "read", skill_id: task.skill_id});
       if (result.feedback) setFeedback(result.feedback);
       else setRead(true);
-    } catch {
-      setError("Your progress could not be saved. Try again or reopen today’s notes.");
+    } catch (failure) {
+      if (failure instanceof ApiRequestError && failure.status === 503) {
+        setError("We couldn’t check your answer just now. Your learning level is unchanged. Try again.");
+      } else if (failure instanceof ApiRequestError && failure.status === 422 && item) {
+        setError("Try stating your answer more clearly, then check it again.");
+      } else {
+        setError("Your progress could not be saved. Try again or reopen today’s notes.");
+      }
     } finally {
       pending.current = false;
       setWorking(false);
