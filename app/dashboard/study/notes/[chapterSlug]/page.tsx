@@ -4,6 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getChapterNotes, getStudyLabContext, recordStudyRouteHeartbeat, type ChapterNotes, type NotePage } from "@/features/study/api";
 import NotesChemistryText from "@/components/study/NotesChemistryText";
 import ThemedNotePoints from "@/components/study/ThemedNotePoints";
+import DailyNotes, { useDailyNotesActivity } from "@/components/study/DailyNotes";
 import { notePoints } from "@/components/study/notePoints";
 import noteStyles from "@/components/study/topic-notes.module.css";
 import { LoadingState } from "@/components/ui/Polished";
@@ -44,10 +45,12 @@ function TopicNotesReader() {
   const params = useSearchParams();
   const topic = params.get("topic") || undefined;
   const requestedPage = params.get("page");
-  const requestScope = useRef({classLevel:params.get("classLevel") || undefined,subject:params.get("subject") || undefined,contentVersion:params.get("notesVersion") || undefined,planned:params.get("planned")==="1",startSession:params.get("startSession")==="1"});
+  const requestScope = useRef({classLevel:params.get("classLevel") || undefined,subject:params.get("subject") || undefined,contentVersion:params.get("notesVersion") || undefined,planned:params.get("planned")==="1",startSession:params.get("startSession")==="1",studyTimezone:Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"});
   const navigation = useRef({id:"",sequence:0});
   const {userId, getAuthHeaders, loading: authBusy} = useAuth();
   const [notes, setNotes] = useState<ChapterNotes | null>(null);
+  const [showFull, setShowFull] = useState(Boolean(requestedPage || params.get("pageId") || params.get("notesVersion")));
+  const [usedFull, setUsedFull] = useState(showFull);
   const [completedPages, setCompletedPages] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -58,6 +61,7 @@ function TopicNotesReader() {
   const [openingNextTopic, startTopicTransition] = useTransition();
   const finishing = submittingFinish || openingNextTopic;
   const [finishOutcome, setFinishOutcome] = useState<"time_up" | "sequence_read">();
+  useDailyNotesActivity(notes?.daily?.id, !loading && remaining !== 0 && !finishOutcome);
   const finishInFlight = useRef(false);
   useEffect(() => {
     if (authBusy) return;
@@ -99,6 +103,7 @@ function TopicNotesReader() {
   const pages: NotePage[] = notes?.pages || notes?.concepts.map((c) => ({id:c.id,title:c.title,source:undefined as string | undefined, source_pages:undefined as number[] | undefined, teaching_format:undefined as string | undefined,text:[c.definition,c.explanation,...c.key_points.map((p)=>`- ${p}`),...c.formulas,...c.examples].filter(Boolean).join("\n\n")})) || [];
   const page = notesPageIndex(notes,{page:requestedPage,pageId:params.get("pageId"),version:params.get("notesVersion")});
   const current = pages[page];
+  const daily = notes?.daily;
   const tracksCompletedPages = notes?.completed_page_ids !== undefined;
   const saveReadingPosition = async (next: number, completed: string[], finishNotes = false) => {
     if (notes?.can_save_position === false) return;
@@ -157,6 +162,22 @@ function TopicNotesReader() {
       setError("");
     } catch {setError("Reading position could not sync. This page remains in the address bar; retry before leaving.");}
   };
+  const openFull = (pageId?: string | null, skillId?: string) => {
+    if (pageId || skillId) {
+      let target = pages.findIndex(p => p.id === pageId);
+      if (target < 0 && skillId) target = pages.findIndex(p => p.source_section_ids?.includes(skillId));
+      if (target >= 0) {
+        const query = new URLSearchParams(params.toString());
+        query.set("page", String(target));
+        query.set("pageId", pages[target].id);
+        if (notes?.content_version) query.set("notesVersion",notes.content_version);
+        window.history.replaceState(null, "", `?${query}`);
+      }
+    }
+    setUsedFull(true);
+    setShowFull(true);
+    document.getElementById("main-content")?.scrollTo(0, 0);
+  };
   const markPageRead = async () => {
     if (!current) return;
     const completed = [...new Set([...completedPages,current.id])];
@@ -211,14 +232,23 @@ function TopicNotesReader() {
       <p>{notes?.chapter.name}</p><h1>{notes?.topic_title || "Topic notes"}</h1>
       {notes?.estimated_minutes ? <p>{notes.estimated_minutes.min}–{notes.estimated_minutes.max} min · Topic duration</p> : null}
       {notes?.topic_read ? <p>Topic read</p> : null}
-      {notes?.proficiency ? <p>{({new_to_it:"Learning for the first time",know_the_basics:"Know the basics",mostly_confident:"Mostly confident"} as Record<string,string>)[notes.proficiency] || "Learning for the first time"}{notes.learning_depth ? ` · ${notes.learning_depth.replaceAll("_"," ")}` : ""}</p> : null}
+      {notes?.proficiency && (!notes.daily || showFull) ? <p>{({new_to_it:"Learning for the first time",know_the_basics:"Know the basics",mostly_confident:"Mostly confident"} as Record<string,string>)[notes.proficiency] || "Learning for the first time"}{notes.learning_depth ? ` · ${notes.learning_depth.replaceAll("_"," ")}` : ""}</p> : null}
     </div></header>
     {error ? <div className={noteStyles.sessionPortion} role="alert"><p>{error}</p><button className={noteStyles.markRead} onClick={()=>void retryProgress()}>Retry saving progress</button></div> : null}
     {notes?.progress_rebased ? <p className={noteStyles.sessionPortion} role="status">These notes have been updated. Your reading position has been matched where possible, and page completion follows the updated notes.</p> : null}
     {finishOutcome === "sequence_read" ? <p role="status" className={noteStyles.sessionPortion}>You’ve read all the topics in this sequence.</p> :
       remaining === 0 || finishOutcome === "time_up" ? <p role="status" className={noteStyles.sessionPortion}>Study time is up. Your place is saved.</p> :
       remaining !== null ? <p role="timer" className={noteStyles.sessionPortion}>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")} remaining</p> : null}
-    {current ? <>
+    {daily && <nav aria-label="Notes views" className={noteStyles.navigation}>
+      <button type="button" aria-pressed={!showFull} onClick={()=>setShowFull(false)}>Today’s notes</button>
+      <button type="button" aria-pressed={showFull} onClick={()=>openFull()}>Full notes</button>
+    </nav>}
+    {daily && <section aria-label="Today’s notes" hidden={showFull} className={noteStyles.dailyNotes}>
+      {daily.tasks.map(task => <DailyNotes key={`${daily.id}:${task.skill_id}`} planId={daily.id}
+        task={task} timedOut={remaining === 0 || Boolean(finishOutcome)} usedFullNotes={usedFull} onOpenSource={()=>openFull(task.page_id,task.skill_id)} />)}
+      {remaining !== 0 && !finishOutcome ? <Link className={noteStyles.continue} href={continueHref}>Continue to learning and quick check</Link> : null}
+    </section>}
+    {(!notes?.daily || showFull) && (current ? <>
       <nav aria-label="Reading pages" className={noteStyles.navigation}>
         <button disabled={finishing || page===0} onClick={()=>void navigate(page-1)}>Previous</button>
         <span>Page {page+1} of {pages.length}</span>
@@ -239,7 +269,7 @@ function TopicNotesReader() {
       {tracksCompletedPages ? <button type="button" className={noteStyles.markRead} disabled={finishing || completedPages.includes(current.id)} onClick={()=>void markPageRead()}>{completedPages.includes(current.id) ? "Page marked read" : "Mark page read"}</button> : null}
       <p>Reading progress records your position. Demonstrate mastery with a quick check.</p>
       {remaining !== 0 && finishOutcome !== "time_up" ? <Link className={noteStyles.continue} href={continueHref}>Continue to learning and quick check</Link> : null}
-    </> : <p>No verified notes are mapped to this topic yet.</p>}
+    </> : <p>No verified notes are mapped to this topic yet.</p>)}
     {notes?.review_required?.length ? <details className={noteStyles.sourceReview}><summary>Source material awaiting review</summary><p>Some source points need review. Conflicting information is not silently combined with the lesson.</p><ul>{Array.from(new Set(notes.review_required.map(r=>r.reason))).map(r=><li key={r}><NoteLearningText text={r} /></li>)}</ul></details> : null}
   </div>;
 }

@@ -695,7 +695,45 @@ export interface NotePage {
   questions?: Array<{question: string; answer: string}>;
 }
 
+export type DailyNotesFeedback = {correct: boolean | null; assisted: boolean; explanation: string};
+
+export interface DailyNotesTask {
+  skill_id: string;
+  title: string;
+  mode: "new_to_it" | "know_the_basics" | "mostly_confident";
+  approach: "foundation" | "apply" | "retrieve" | "repair";
+  recall_only: boolean;
+  page_id: string | null;
+  blocks: NoteTeachingBlock[];
+  read: boolean;
+  check: {id: string; kind: "core" | "application" | "recall" | "self_check"; question: string} | null;
+  feedback: DailyNotesFeedback | null;
+}
+
+export interface DailyNotesPlan {
+  id: string;
+  study_date: string;
+  tasks: DailyNotesTask[];
+  budget_minutes: number;
+}
+
+type DailyNotesEvent =
+  | {kind: "time"; seconds: number}
+  | {kind: "read"; skill_id: string}
+  | {kind: "check"; skill_id: string; item_id: string; answer?: string; assisted: boolean};
+
+export async function saveDailyNotesEvent(context: StudyApiContext, planId: string, event: DailyNotesEvent) {
+  const headers = new Headers(context.headers);
+  headers.set("Content-Type", "application/json");
+  return apiJson<{saved: boolean; feedback?: DailyNotesFeedback}>(
+    `${apiBase(context.backendURL)}/notes/daily/${encodeURIComponent(planId)}/events`,
+    {method: "POST", body: JSON.stringify(event), headers,
+     retries: 0, timeoutMs: 8000, invalidateOnSuccess: false},
+  );
+}
+
 export interface ChapterNotes {
+  daily?: DailyNotesPlan | null;
   study_session?: {ends_at: string; remaining_seconds: number} | null;
   topic_read?: boolean;
   resolution?: "topic_choice" | "lesson" | "review_required";
@@ -738,7 +776,7 @@ export async function getChapterNotes(
   chapterSlug: string,
   topicId?: string,
   signal?: AbortSignal,
-  scope?: {classLevel?: string; subject?: string; contentVersion?: string; planned?: boolean; startSession?: boolean},
+  scope?: {classLevel?: string; subject?: string; contentVersion?: string; planned?: boolean; startSession?: boolean; studyTimezone?: string},
 ): Promise<ChapterNotes | null> {
   try {
     const url = new URL(`${apiBase(context.backendURL)}/notes/${encodeURIComponent(chapterSlug)}`);
@@ -750,6 +788,7 @@ export async function getChapterNotes(
     if (scope?.contentVersion) url.searchParams.set("content_version",scope.contentVersion);
     if (scope?.planned) url.searchParams.set("planned","true");
     if (scope?.startSession) url.searchParams.set("start_session","true");
+    if (scope?.studyTimezone) url.searchParams.set("study_timezone",scope.studyTimezone);
     
     return await apiJson<ChapterNotes>(url.toString(), {
       headers: context.headers,

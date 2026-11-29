@@ -140,8 +140,8 @@ export default function PlanningHome() {
               <span className={styles.inlineSpinner} aria-hidden="true" />
               Loading your syllabus…
             </div>
-          ) : catalogNotice && !classOptions.length ? (
-            <div className={styles.catalogError} role="alert">
+          ) : catalogNotice ? (
+            <div className={classOptions.length ? styles.catalogState : styles.catalogError} role={classOptions.length ? "status" : "alert"}>
               <span>{catalogNotice}</span>
               <button type="button" className={styles.retryButton} onClick={retryCatalog}>Try again</button>
             </div>

@@ -24,6 +24,47 @@ const lesson: ChapterNotes = {
 };
 const url = `/dashboard/study/notes/${lesson.chapter.slug}?topic=${lesson.topic_id}&classLevel=Class+8&subject=Science`;
 
+test("daily evidence is saved separately and the exact full source stays available", async ({page}) => {
+  await installWorkspaceMocks(page);
+  const id = "a".repeat(64);
+  const itemId = "b".repeat(64);
+  let checked = false;
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route => {
+    const method = route.request().method();
+    if (method === "OPTIONS") return route.fulfill({headers});
+    if (method === "POST") {
+      expect(route.request().postDataJSON()).toMatchObject({
+        kind:"check", skill_id:"physical_changes", item_id:itemId, answer:"no", assisted:false,
+      });
+      checked = true;
+      return route.fulfill({headers,json:{saved:true,feedback:{correct:true,assisted:false,explanation:"The substance keeps its composition."}}});
+    }
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get("study_timezone")).toBeTruthy();
+    return route.fulfill({headers,json:{...lesson,daily:{
+      id,study_date:"2026-11-29",budget_minutes:15,tasks:[{
+        skill_id:"physical_changes",title:"Physical changes",mode:"mostly_confident",approach:"retrieve",
+        recall_only:false,page_id:pages[2].id,blocks:pages[2].blocks,read:false,
+        check:{id:itemId,kind:"recall",question:"Does cutting ice create a new compound?"},
+        feedback:checked ? {correct:true,assisted:false,explanation:"The substance keeps its composition."} : null,
+      }],
+    }}});
+  });
+  await page.goto(url);
+  await expect(page.getByRole("heading",{name:"Physical changes",exact:true})).toBeVisible();
+  await expect(page.getByText("Recall from memory",{exact:true})).toBeVisible();
+  await expect(page.getByText("Mostly Confident",{exact:true})).toBeVisible();
+  await page.getByRole("textbox",{name:"Your answer"}).fill("no");
+  await page.getByRole("button",{name:"Check my answer"}).click();
+  await expect(page.getByRole("status")).toContainText("Correct");
+  await page.reload();
+  await expect(page.getByRole("status")).toContainText("Correct");
+  await page.getByRole("button",{name:"Open source in full notes"}).click();
+  await expect(page.getByText("Page 3 of 3",{exact:true})).toBeVisible();
+  await expect(page.getByRole("progressbar",{name:"Reading progress"})).toHaveAttribute("value","0");
+  await expect(page.getByRole("link",{name:"Ask AI about this page"})).toHaveAttribute("href",new RegExp(pages[2].id));
+});
+
 test("one Finish topic click retries a transient failure and opens the next topic", async ({page}) => {
   await installWorkspaceMocks(page);
   const deadline = new Date(Date.now() + 900_000).toISOString();

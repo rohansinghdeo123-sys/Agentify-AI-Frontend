@@ -230,11 +230,13 @@ export function isPlanningPlanSupported(plan: PlanningPlan, chapters: PlanningCa
 export async function fetchPlanningCatalog(
   context: PlanningRequestContext,
   signal?: AbortSignal,
+  forceFresh = false,
 ): Promise<PlanningCatalog> {
   const payload = await apiJson<unknown>(`${getBackendURL(context.backendURL)}/catalog`, {
     headers: await context.getAuthHeaders(),
     cacheKey: `planning-catalog:v2:${context.userId}`,
     cacheTtlMs: 60000,
+    forceFresh,
     retries: 1,
     timeoutMs: 10000,
     signal,
@@ -365,7 +367,7 @@ export async function fetchPlanningCatalog(
   };
 }
 
-function normalizePlanningError(error: unknown, fallback: string) {
+export function normalizePlanningError(error: unknown, fallback: string) {
   if (error instanceof PlanningApiError) return error;
   if (error instanceof ApiRequestError) {
     if (error.status === 401 || error.status === 403) {
@@ -373,6 +375,9 @@ function normalizePlanningError(error: unknown, fallback: string) {
     }
     if (error.status === 429) {
       return new PlanningApiError("The planner is busy right now. Wait a moment and try again.", "rate_limited", error.status);
+    }
+    if (error.status === 408) {
+      return new PlanningApiError("The planner took too long to respond. Please try again.", "timeout", error.status);
     }
     if (error.status >= 500 || error.status === 0) {
       return new PlanningApiError("The planning service is temporarily unavailable. Your setup is still safe on this device.", "service_unavailable", error.status);

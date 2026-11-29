@@ -349,9 +349,9 @@ describe("NCERT-ordered Planning roadmap", () => {
 
   it("offers exactly the four student-friendly proficiency choices", () => {
     expect(PLANNING_PROFICIENCY_OPTIONS).toEqual([
-      { value: "new_to_it", label: "New to It", description: "Most detailed notes" },
-      { value: "know_the_basics", label: "Know the Basics", description: "Concise, concept-focused notes" },
-      { value: "mostly_confident", label: "Mostly Confident", description: "Shortest notes; revision and mastery" },
+      { value: "new_to_it", label: "New to It", description: "Build the idea with explanations and worked steps" },
+      { value: "know_the_basics", label: "Know the Basics", description: "Apply the idea and work through gaps" },
+      { value: "mostly_confident", label: "Mostly Confident", description: "Recall and apply the idea independently" },
     ]);
   });
 

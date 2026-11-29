@@ -14,6 +14,7 @@ import {
 import {
   BUILTIN_PLANNING_CHAPTERS,
   fetchPlanningCatalog,
+  normalizePlanningError,
   generatePlanningPortfolio,
   planningCatalogClassMatches,
   planningCatalogChapterMatches,
@@ -112,6 +113,7 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [catalogNotice, setCatalogNotice] = useState("");
   const [catalogReload, setCatalogReload] = useState(0);
+  const lastCatalog = useRef<{userId: string; chapters: PlanningCatalogChapter[]} | null>(null);
   const loadedUserRef = useRef("");
   const generationRef = useRef(0);
   const generationInFlightRef = useRef(false);
@@ -184,20 +186,27 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
       return () => controller.abort();
     }
 
-    void fetchPlanningCatalog({ userId, getAuthHeaders }, controller.signal)
+    void fetchPlanningCatalog({ userId, getAuthHeaders }, controller.signal, catalogReload > 0)
       .then((catalog) => {
         if (controller.signal.aborted) return;
         setCatalogChapters(catalog.chapters);
         setCatalogLoaded(true);
+        lastCatalog.current = {userId, chapters: catalog.chapters};
       })
       .catch((catalogError: unknown) => {
         if (controller.signal.aborted) return;
-        setCatalogChapters([]);
-        setCatalogNotice(
-          catalogError instanceof PlanningApiError && catalogError.message
-            ? catalogError.message
-            : "Planning chapters could not be loaded. Check your connection and try again.",
-        );
+        const failure = normalizePlanningError(catalogError, "Planning chapters could not be loaded.");
+        if (failure.code === "auth_required" || failure.code === "invalid_response") {
+          setCatalogChapters([]);
+          setCatalogNotice(failure.message);
+          return;
+        }
+        const cached = lastCatalog.current?.userId === userId && lastCatalog.current.chapters.length
+          ? lastCatalog.current.chapters : null;
+        setCatalogChapters(cached || BUILTIN_PLANNING_CHAPTERS);
+        setCatalogNotice(cached
+          ? "The live syllabus is unavailable. Showing your last loaded chapters."
+          : "The live syllabus is unavailable. You can still choose from the built-in Class XI Chemistry chapters.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setCatalogSettled(true);

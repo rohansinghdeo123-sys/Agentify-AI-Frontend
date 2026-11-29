@@ -2,17 +2,17 @@ export const PLANNING_PROFICIENCY_OPTIONS = [
   {
     value: "new_to_it",
     label: "New to It",
-    description: "Most detailed notes",
+    description: "Build the idea with explanations and worked steps",
   },
   {
     value: "know_the_basics",
     label: "Know the Basics",
-    description: "Concise, concept-focused notes",
+    description: "Apply the idea and work through gaps",
   },
   {
     value: "mostly_confident",
     label: "Mostly Confident",
-    description: "Shortest notes; revision and mastery",
+    description: "Recall and apply the idea independently",
   },
 ] as const;
 

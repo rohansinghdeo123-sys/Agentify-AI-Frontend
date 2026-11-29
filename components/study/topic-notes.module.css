@@ -83,3 +83,26 @@
 }
 
 .reader :global(.journey-progress) { margin-block: .75rem; }
+
+.reader .navigation button[aria-pressed="true"] {
+  background: #0f766e;
+  color: #fff;
+  border-color: transparent;
+}
+
+.dailyCheck { display: grid; gap: .7rem; margin-block: 1.2rem; }
+.dailyCheck label { display: grid; gap: .45rem; font-weight: 650; }
+.dailyCheck input {
+  min-height: 44px;
+  max-width: 32rem;
+  padding: .6rem .8rem;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--notes-accent);
+  border-radius: 10px;
+  background: var(--market-surface-strong, #fff);
+}
+.dailyCheck input:focus-visible { outline: 2px solid var(--notes-accent); outline-offset: 2px; }
+.dailyCheck button { justify-self: start; }
+.dailyNotes:not([hidden]) { display: grid; gap: 1rem; justify-items: start; }
+.dailyNotes > article { width: 100%; }

@@ -2,6 +2,29 @@ import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installWorkspaceMocks, WORKSPACE_TEST_BACKEND } from "./helpers/mockWorkspace";
 
+test("a temporary catalog failure keeps reviewed chapters selectable and can recover", async ({ page }) => {
+  await installWorkspaceMocks(page);
+  let unavailable = true;
+  await page.route(`${WORKSPACE_TEST_BACKEND}/catalog`, route => {
+    if (!unavailable || route.request().method() === "OPTIONS") return route.fallback();
+    return route.fulfill({status: 503, json: {detail: "Temporarily unavailable"},
+      headers: {"access-control-allow-origin": "*"}});
+  });
+  await page.goto("/dashboard/planning");
+  await expect(page.getByRole("status").filter({hasText:"live syllabus is unavailable"})).toBeVisible();
+  await page.getByRole("combobox", {name: /^Class\b/}).selectOption({label: "Class 11"});
+  await page.getByRole("combobox", {name: /^Subject\b/}).selectOption({label: "Chemistry"});
+  const chapter = page.getByRole("checkbox", {name: /Some Basic Concepts of Chemistry/});
+  await expect(chapter).toBeEnabled();
+  await chapter.focus();
+  await page.keyboard.press("Space");
+  await expect(chapter).toBeChecked();
+  unavailable = false;
+  await page.getByRole("button", {name: "Try again"}).click();
+  await expect(page.getByText("The live syllabus is unavailable.", {exact:false})).toHaveCount(0);
+  await expect(chapter).toBeChecked();
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`planning selection and recoverable errors remain clear in ${theme}`, async ({ page }, testInfo) => {
     await installWorkspaceMocks(page, theme);
