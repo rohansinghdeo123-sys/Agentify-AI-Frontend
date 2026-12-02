@@ -70,6 +70,39 @@ function formatElapsed(totalSeconds: number) {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
+function AttemptClock({ startedAt }: { startedAt: string | null }) {
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    const startedMs = startedAt ? Date.parse(startedAt) : NaN;
+    if (!Number.isFinite(startedMs)) return;
+    let timer: number | undefined;
+    const tick = () => {
+      const elapsedMs = Math.max(0, Date.now() - startedMs);
+      setElapsed(Math.floor(elapsedMs / 1000));
+      timer = window.setTimeout(tick, 1000 - (elapsedMs % 1000));
+    };
+    const syncClock = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) tick();
+    };
+    syncClock();
+    document.addEventListener("visibilitychange", syncClock);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", syncClock);
+    };
+  }, [startedAt]);
+
+  const label = formatElapsed(elapsed);
+  return (
+    <span className={styles.timer} aria-label={`${label} elapsed`}>
+      <AppIcon name="clock" />
+      {label}
+    </span>
+  );
+}
+
 function clampMetric(value: number) {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
@@ -125,13 +158,13 @@ export default function McqExamPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [reviewIndex, setReviewIndex] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [attemptStartedAt, setAttemptStartedAt] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [pendingSubmission, setPendingSubmission] = useState<Record<string, unknown> | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  const startedAtRef = useRef<string | null>(null);
   const generationLatencyRef = useRef(0);
   const hydratedDraftRef = useRef("");
   const generationAbortRef = useRef<AbortController | null>(null);
@@ -216,7 +249,7 @@ export default function McqExamPage() {
     setSaveState("idle");
     setNotice("");
     setError("");
-    startedAtRef.current = null;
+    setAttemptStartedAt(null);
     generationLatencyRef.current = 0;
     setPendingSubmission(null);
     savingResultRef.current = false;
@@ -272,7 +305,7 @@ export default function McqExamPage() {
     setAnswers(draft.answers);
     setRetryCount(draft.retryCount);
     setCurrentIndex(Math.min(draft.currentIndex, draft.questions.length - 1));
-    startedAtRef.current = draft.startedAt;
+    setAttemptStartedAt(draft.startedAt);
     generationLatencyRef.current = draft.generationLatencyMs;
     setStage("attempt");
     setNotice("Your unfinished attempt was restored on this device.");
@@ -288,7 +321,7 @@ export default function McqExamPage() {
       !selectedChapter ||
       !selectedTopic ||
       !questions.length ||
-      !startedAtRef.current
+      !attemptStartedAt
     ) {
       return;
     }
@@ -306,13 +339,14 @@ export default function McqExamPage() {
       answers,
       retryCount,
       currentIndex,
-      startedAt: startedAtRef.current,
+      startedAt: attemptStartedAt,
       generationLatencyMs: generationLatencyRef.current,
       savedAt: new Date().toISOString(),
     });
   }, [
     answers,
     attemptScope,
+    attemptStartedAt,
     currentIndex,
     difficulty,
     draftKey,
@@ -324,19 +358,6 @@ export default function McqExamPage() {
     stage,
     userId,
   ]);
-
-  useEffect(() => {
-    if (stage !== "attempt" || !questions.length) return;
-    const updateElapsed = () => {
-      const startedMs = startedAtRef.current ? new Date(startedAtRef.current).getTime() : NaN;
-      if (Number.isFinite(startedMs)) {
-        setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedMs) / 1000)));
-      }
-    };
-    updateElapsed();
-    const timer = window.setInterval(updateElapsed, 1000);
-    return () => window.clearInterval(timer);
-  }, [questions.length, stage]);
 
   useEffect(() => {
     if (stage !== "attempt" || !questions.length) return;
@@ -445,7 +466,7 @@ export default function McqExamPage() {
       setReviewIndex(0);
       setElapsedSeconds(0);
       setSaveState("idle");
-      startedAtRef.current = startedAt;
+      setAttemptStartedAt(startedAt);
       generationLatencyRef.current = Date.now() - requestedAt;
       setStage("attempt");
       setNotice(
@@ -522,7 +543,7 @@ export default function McqExamPage() {
     }
 
     const completedAt = new Date();
-    const startedAt = startedAtRef.current || completedAt.toISOString();
+    const startedAt = attemptStartedAt || completedAt.toISOString();
     const startedAtMs = new Date(startedAt).getTime();
     const durationSeconds = Number.isFinite(startedAtMs)
       ? Math.max(1, Math.round((completedAt.getTime() - startedAtMs) / 1000))
@@ -599,10 +620,7 @@ export default function McqExamPage() {
           <span className={styles.headerMetric} aria-label={`${answeredCount} of ${questions.length} answered`}>
             {answeredCount}/{questions.length}
           </span>
-          <span className={styles.timer} aria-label={`${formatElapsed(elapsedSeconds)} elapsed`}>
-            <AppIcon name="clock" />
-            {formatElapsed(elapsedSeconds)}
-          </span>
+          <AttemptClock startedAt={attemptStartedAt} />
           <button className={styles.quietButton} type="button" onClick={discardAttempt}>
             Discard
           </button>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta } from "@/features/atlas/scene/presentation";
+import { ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "@/features/atlas/scene/presentation";
 
 describe("Atlas presentation", () => {
   it("pushes in after the book opens, holds on the destinations, then settles at the overview", () => {
@@ -36,6 +36,27 @@ describe("Atlas presentation", () => {
     const moving = atlasPixelRatio(418, 800, 3, 8192, quality);
     expect(moving).toBeLessThan(3);
     expect(atlasPixelRatio(418, 800, 3, 8192, { ...quality, moving: false })).toBe(3);
+  });
+
+  it("reduces motion resolution after sustained slow frames and gradually restores it", () => {
+    const quality = { level: 0, slowFrames: 0, stableFrames: 0 };
+    for (let frame = 0; frame < 7; frame++) sampleAtlasMotion(quality, 28);
+    expect(sampleAtlasMotion(quality, 28)).toBe(.71);
+    for (let frame = 0; frame < 30; frame++) sampleAtlasMotion(quality, 16.67);
+    expect(sampleAtlasMotion(quality, 16.67)).toBe(.71);
+    expect(sampleAtlasMotion(quality, 16.67)).toBe(.84);
+    for (let frame = 0; frame < 31; frame++) sampleAtlasMotion(quality, 16.67);
+    expect(sampleAtlasMotion(quality, 16.67)).toBe(1);
+  });
+
+  it("ignores isolated stalls and separates motion samples across pauses", () => {
+    const quality = { level: 0, slowFrames: 0, stableFrames: 0 };
+    for (const gap of [42, 16.67, 23, 23, 23, 400, 23, 23, 23, 0, 23]) {
+      sampleAtlasMotion(quality, gap);
+    }
+    expect(quality.level).toBe(0);
+    for (let frame = 0; frame < 50; frame++) sampleAtlasMotion(quality, 50);
+    expect(sampleAtlasMotion(quality, 50)).toBe(.30);
   });
 
   it("advances at frame cadence and avoids jumping ahead after a pause", () => {

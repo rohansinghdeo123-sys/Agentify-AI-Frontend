@@ -39,6 +39,36 @@ function chapterName(slug: string) {
   return slug.replace(/^ncert_class_\d+_[a-z]+_chapter_\d+_/, "").split(/[_-]+/).map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(" ");
 }
 
+function NotesSessionTimer({deadline, onExpire}: {
+  deadline: number;
+  onExpire: (deadline: number) => void;
+}) {
+  const [seconds, setSeconds] = useState(() => Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+
+  useEffect(() => {
+    let timeout: number;
+    const tick = () => {
+      window.clearTimeout(timeout);
+      if (document.hidden) return;
+      const milliseconds = deadline - Date.now();
+      if (milliseconds <= 0) {
+        onExpire(deadline);
+        return;
+      }
+      setSeconds(Math.ceil(milliseconds / 1000));
+      timeout = window.setTimeout(tick, milliseconds % 1000 || 1000);
+    };
+    timeout = window.setTimeout(tick, 0);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [deadline, onExpire]);
+
+  return <p role="timer" className={`${noteStyles.sessionPortion} ${noteStyles.countdown}`}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} remaining</p>;
+}
+
 function TopicNotesReader() {
   const router = useRouter();
   const { chapterSlug } = useParams<{chapterSlug: string}>();
@@ -56,12 +86,14 @@ function TopicNotesReader() {
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [remaining, setRemaining] = useState<number | null>(null);
+  const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null);
   const [submittingFinish, setSubmittingFinish] = useState(false);
   const [openingNextTopic, startTopicTransition] = useTransition();
   const finishing = submittingFinish || openingNextTopic;
   const [finishOutcome, setFinishOutcome] = useState<"time_up" | "sequence_read">();
-  useDailyNotesActivity(notes?.daily?.id, !loading && remaining !== 0 && !finishOutcome);
+  const deadline = Date.parse(notes?.study_session?.ends_at ?? "");
+  const timeUp = deadline === expiredDeadline;
+  useDailyNotesActivity(notes?.daily?.id, !loading && !timeUp && !finishOutcome);
   const finishInFlight = useRef(false);
   useEffect(() => {
     if (authBusy) return;
@@ -92,14 +124,6 @@ function TopicNotesReader() {
       if (scroller) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
     }
   },[loading]);
-  const deadline = notes?.study_session?.ends_at;
-  useEffect(() => {
-    if (!deadline) return;
-    const tick = () => setRemaining(Math.max(0, Math.ceil((Date.parse(deadline) - Date.now()) / 1000)));
-    tick();
-    const interval = window.setInterval(tick, 1000);
-    return () => window.clearInterval(interval);
-  }, [deadline]);
   const pages: NotePage[] = notes?.pages || notes?.concepts.map((c) => ({id:c.id,title:c.title,source:undefined as string | undefined, source_pages:undefined as number[] | undefined, teaching_format:undefined as string | undefined,text:[c.definition,c.explanation,...c.key_points.map((p)=>`- ${p}`),...c.formulas,...c.examples].filter(Boolean).join("\n\n")})) || [];
   const page = notesPageIndex(notes,{page:requestedPage,pageId:params.get("pageId"),version:params.get("notesVersion")});
   const current = pages[page];
@@ -237,23 +261,23 @@ function TopicNotesReader() {
     {error ? <div className={noteStyles.sessionPortion} role="alert"><p>{error}</p><button className={noteStyles.markRead} onClick={()=>void retryProgress()}>Retry saving progress</button></div> : null}
     {notes?.progress_rebased ? <p className={noteStyles.sessionPortion} role="status">These notes have been updated. Your reading position has been matched where possible, and page completion follows the updated notes.</p> : null}
     {finishOutcome === "sequence_read" ? <p role="status" className={noteStyles.sessionPortion}>You’ve read all the topics in this sequence.</p> :
-      remaining === 0 || finishOutcome === "time_up" ? <p role="status" className={noteStyles.sessionPortion}>Study time is up. Your place is saved.</p> :
-      remaining !== null ? <p role="timer" className={noteStyles.sessionPortion}>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")} remaining</p> : null}
+      timeUp || finishOutcome === "time_up" ? <p role="status" className={noteStyles.sessionPortion}>Study time is up. Your place is saved.</p> :
+      Number.isFinite(deadline) ? <NotesSessionTimer key={deadline} deadline={deadline} onExpire={setExpiredDeadline} /> : null}
     {daily && <nav aria-label="Notes views" className={noteStyles.navigation}>
       <button type="button" aria-pressed={!showFull} onClick={()=>setShowFull(false)}>Today’s notes</button>
       <button type="button" aria-pressed={showFull} onClick={()=>openFull()}>Full notes</button>
     </nav>}
     {daily && <section aria-label="Today’s notes" hidden={showFull} className={noteStyles.dailyNotes}>
       {daily.tasks.map(task => <DailyNotes key={`${daily.id}:${task.skill_id}`} planId={daily.id}
-        task={task} timedOut={remaining === 0 || Boolean(finishOutcome)} usedFullNotes={usedFull} onOpenSource={()=>openFull(task.page_id,task.skill_id)} />)}
-      {remaining !== 0 && !finishOutcome ? <Link className={noteStyles.continue} href={continueHref}>Continue to learning and quick check</Link> : null}
+        task={task} timedOut={timeUp || Boolean(finishOutcome)} usedFullNotes={usedFull} onOpenSource={()=>openFull(task.page_id,task.skill_id)} />)}
+      {!timeUp && !finishOutcome ? <Link className={noteStyles.continue} href={continueHref}>Continue to learning and quick check</Link> : null}
     </section>}
     {(!notes?.daily || showFull) && (current ? <>
       <nav aria-label="Reading pages" className={noteStyles.navigation}>
         <button disabled={finishing || page===0} onClick={()=>void navigate(page-1)}>Previous</button>
         <span>Page {page+1} of {pages.length}</span>
         {timedTopic && !finishOutcome && page===pages.length-1 ? <button disabled={finishing || completedPages.length - Number(completedPages.includes(current.id)) !== pages.length-1} onClick={()=>void markPageRead()}>{finishing ? "Opening next topic…" : "Finish topic"}</button> :
-          <button disabled={finishing || page===pages.length-1 || remaining===0} onClick={()=>void navigate(page+1)}>Next</button>}
+          <button disabled={finishing || page===pages.length-1 || timeUp} onClick={()=>void navigate(page+1)}>Next</button>}
         <Link href={askHref}>Ask AI about this page</Link>
       </nav>
       <progress aria-label="Reading progress" value={tracksCompletedPages ? completedPages.length : page+1} max={pages.length} className="journey-progress" />
@@ -268,7 +292,7 @@ function TopicNotesReader() {
       </article>
       {tracksCompletedPages ? <button type="button" className={noteStyles.markRead} disabled={finishing || completedPages.includes(current.id)} onClick={()=>void markPageRead()}>{completedPages.includes(current.id) ? "Page marked read" : "Mark page read"}</button> : null}
       <p>Reading progress records your position. Demonstrate mastery with a quick check.</p>
-      {remaining !== 0 && finishOutcome !== "time_up" ? <Link className={noteStyles.continue} href={continueHref}>Continue to learning and quick check</Link> : null}
+      {!timeUp && finishOutcome !== "time_up" ? <Link className={noteStyles.continue} href={continueHref}>Continue to learning and quick check</Link> : null}
     </> : <p>No verified notes are mapped to this topic yet.</p>)}
     {notes?.review_required?.length ? <details className={noteStyles.sourceReview}><summary>Source material awaiting review</summary><p>Some source points need review. Conflicting information is not silently combined with the lesson.</p><ul>{Array.from(new Set(notes.review_required.map(r=>r.reason))).map(r=><li key={r}><NoteLearningText text={r} /></li>)}</ul></details> : null}
   </div>;

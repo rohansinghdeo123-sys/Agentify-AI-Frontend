@@ -82,6 +82,47 @@ function formatCountdown(totalSeconds: number) {
   return `${hours}h ${minutes}m`;
 }
 
+function RivalCountdown({ challenge, active }: { challenge: RivalChallenge; active: boolean }) {
+  const [label, setLabel] = useState(() => formatCountdown(remainingChallengeSeconds(challenge)));
+
+  useEffect(() => {
+    if (!active) return;
+    let timer: number | undefined;
+    const tick = () => {
+      const now = Date.now();
+      const seconds = remainingChallengeSeconds(challenge, now);
+      setLabel(formatCountdown(seconds));
+      if (seconds < 60) return;
+      // Wake at the next displayed change. The label shows minutes, or hours
+      // when at least one day remains.
+      const precision = seconds >= 86_400 ? 3_600 : 60;
+      const nextChange = challenge.fetchedAt
+        + (challenge.secondsRemaining - seconds + seconds % precision + 1) * 1_000;
+      timer = window.setTimeout(tick, Math.max(1, nextChange - now));
+    };
+    const syncClock = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) tick();
+    };
+    syncClock();
+    document.addEventListener("visibilitychange", syncClock);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", syncClock);
+    };
+  }, [active, challenge]);
+
+  return (
+    <div className={styles.countdown} role="timer" aria-label={`${label} left in this week's rival challenge`}>
+      <AppIcon name="clock" />
+      <span>
+        <strong>{label}</strong>
+        <small>left this week</small>
+      </span>
+    </div>
+  );
+}
+
 function formatActivityTime(value: string, now: number) {
   const time = new Date(value).getTime();
   if (!value || !Number.isFinite(time)) return "This week";
@@ -326,11 +367,13 @@ function RivalMeter({
 
 function WeeklyBattleDetails({
   challenge,
-  now,
+  active,
 }: {
   challenge: RivalChallenge;
-  now: number;
+  active: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const rival = challenge.rival;
   const peak = Math.max(
     1,
@@ -338,8 +381,25 @@ function WeeklyBattleDetails({
     ...(rival?.daily_xp ?? [0]),
   );
 
+  useEffect(() => {
+    if (!active || !expanded || !rival?.activity.length) return;
+    let timer: number | undefined;
+    const syncActivity = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      setNow(Date.now());
+      timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    };
+    syncActivity();
+    document.addEventListener("visibilitychange", syncActivity);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncActivity);
+    };
+  }, [active, expanded, rival?.activity.length]);
+
   return (
-    <details className={styles.battleDetails}>
+    <details className={styles.battleDetails} onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary>
         <span>
           <AppIcon name="mission" />
@@ -447,15 +507,13 @@ function WeeklyBattleDetails({
 function WeeklyRivalArena({
   challenge,
   currentDisplayName,
-  secondsLeft,
-  now,
+  active,
   challengeStatus,
   onRetry,
 }: {
   challenge: RivalChallenge;
   currentDisplayName: string;
-  secondsLeft: number;
-  now: number;
+  active: boolean;
   challengeStatus: RivalChallengeStatus;
   onRetry: () => void;
 }) {
@@ -484,13 +542,7 @@ function WeeklyRivalArena({
           <h2 id="weekly-rival-title">{copy.title}</h2>
           <p>{copy.detail}</p>
         </div>
-        <div className={styles.countdown} role="timer" aria-label={`${formatCountdown(secondsLeft)} left in this week's rival challenge`}>
-          <AppIcon name="clock" />
-          <span>
-            <strong>{formatCountdown(secondsLeft)}</strong>
-            <small>left this week</small>
-          </span>
-        </div>
+        <RivalCountdown challenge={challenge} active={active} />
       </header>
 
       {challenge.lastWeek ? (
@@ -569,7 +621,7 @@ function WeeklyRivalArena({
         ) : null}
       </div>
 
-      <WeeklyBattleDetails challenge={challenge} now={now} />
+      <WeeklyBattleDetails challenge={challenge} active={active} />
 
       {challengeStatus === "error" ? (
         <div className={styles.weeklyReconnect} role="status">
@@ -724,20 +776,15 @@ function RivalView({
   currentDisplayName,
   userId,
   onRetry,
-  clockTime,
   hidden,
 }: Pick<
   RankingsExperienceProps,
   "entries" | "challenge" | "challengeStatus" | "currentEntry" | "currentDisplayName" | "userId" | "onRetry"
-> & { clockTime: number; hidden: boolean }) {
+> & { hidden: boolean }) {
   const chase = useMemo(
     () => createRankChase(entries, userId),
     [entries, userId],
   );
-  const secondsLeft = challenge
-    ? remainingChallengeSeconds(challenge, clockTime)
-    : 0;
-
   return (
     <section
       id="rankings-panel-rival"
@@ -750,8 +797,7 @@ function RivalView({
         <WeeklyRivalArena
           challenge={challenge}
           currentDisplayName={currentDisplayName}
-          secondsLeft={secondsLeft}
-          now={clockTime}
+          active={!hidden}
           challengeStatus={challengeStatus}
           onRetry={onRetry}
         />
@@ -793,7 +839,6 @@ export function RankingsExperience({
   initialView = "leaderboard",
 }: RankingsExperienceProps) {
   const [activeView, setActiveView] = useState<RankingsView>(initialView);
-  const [clockTime, setClockTime] = useState(() => Date.now());
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const currentDivision = currentEntry
     ? leagueDivisionForXp(currentEntry.xp)
@@ -808,12 +853,6 @@ export function RankingsExperience({
     window.addEventListener("popstate", syncView);
     return () => window.removeEventListener("popstate", syncView);
   }, [initialView]);
-
-  useEffect(() => {
-    if (!challenge) return;
-    const timer = window.setInterval(() => setClockTime(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [challenge]);
 
   function selectView(view: RankingsView) {
     setActiveView(view);
@@ -922,7 +961,6 @@ export function RankingsExperience({
         currentDisplayName={currentDisplayName}
         userId={userId}
         onRetry={onRetry}
-        clockTime={clockTime}
         hidden={activeView !== "rival"}
       />
     </div>

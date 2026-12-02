@@ -279,13 +279,12 @@
   border-radius: clamp(1.15rem, 2vw, 1.55rem);
   background:
     linear-gradient(145deg, color-mix(in srgb, var(--card-wash) 64%, transparent), transparent 56%),
-    color-mix(in srgb, var(--ds-surface-elevated) 89%, transparent);
+    var(--ds-surface-elevated);
   padding: clamp(1rem, 2vw, 1.4rem);
   color: var(--ds-text-primary);
   box-shadow: var(--ds-shadow-md);
   text-decoration: none;
-  backdrop-filter: blur(20px) saturate(125%);
-  animation: cardReveal 520ms var(--ds-ease-standard) both;
+  animation: cardReveal var(--ds-duration-slow) var(--ds-ease-standard) backwards;
   transition:
     border-color var(--ds-duration-normal) var(--ds-ease-standard),
     box-shadow var(--ds-duration-normal) var(--ds-ease-standard),
@@ -293,15 +292,15 @@
 }
 
 .card:nth-child(2) {
-  animation-delay: 55ms;
+  animation-delay: 35ms;
 }
 
 .card:nth-child(3) {
-  animation-delay: 110ms;
+  animation-delay: 70ms;
 }
 
 .card:nth-child(4) {
-  animation-delay: 165ms;
+  animation-delay: 105ms;
 }
 
 .card[data-tone="violet"] {
@@ -436,6 +435,9 @@
   transform: translateY(-4px);
 }
 
+.card:active,
+.recommendationAction:active { transform: translateY(1px); }
+
 .card:hover .cardGlow {
   opacity: 0.9;
   transform: scale(1);
@@ -543,7 +545,8 @@
     transition: none;
   }
 
-  .card:hover {
+  .card:is(:hover, :active),
+  .recommendationAction:is(:hover, :active) {
     transform: none;
   }
 }

@@ -196,6 +196,14 @@
   box-shadow: var(--ds-shadow-md);
 }
 
+.primaryButton:not(:disabled):active,
+.secondaryButton:not(:disabled):active { transform: translateY(1px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryButton:not(:disabled):active,
+  .secondaryButton:not(:disabled):active { transform: none; }
+}
+
 .primaryButton:disabled {
   cursor: not-allowed;
   border-color: var(--ds-border-subtle);

@@ -45,6 +45,18 @@
   --analytics-chart-grid: #967340;
 }
 
+.velocityPlot { height: 335px; }
+
+.chartLabel {
+  font-size: 3px;
+}
+
+@media (max-width: 639px) {
+  .velocityPlot { height: clamp(9rem, 42vw, 16rem); }
+  .chartLabel { font-size: 5.2px; }
+  .chartLabel[data-chart-label="wide"] { display: none; }
+}
+
 .scrollRegion:focus-visible {
   outline: 2px solid var(--ds-accent-teal);
   outline-offset: -2px;

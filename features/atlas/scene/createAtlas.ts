@@ -2,10 +2,8 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { BokehShader } from "three/addons/shaders/BokehShader.js";
 import { DESTINATIONS, VIEW, overviewCamera, type Destination, type Point } from "./layout";
 import { palette } from "./primitives";
 import { book } from "./book";
@@ -14,7 +12,7 @@ import { terrain } from "./terrain";
 import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
-import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta } from "./presentation";
+import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
 
@@ -39,25 +37,47 @@ type JourneyOptions = {
 };
 
 function makeFocusPass(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
-  const composer = new EffectComposer(renderer);
-  const depth = new BokehPass(scene, camera, { focus: 12, aperture: .0014, maxblur: .008 });
-  const output = new OutputPass();
-  composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(depth);
-  composer.addPass(output);
+  const depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType);
+  const target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthTexture });
+  const uniforms = T.UniformsUtils.clone(BokehShader.uniforms);
+  uniforms.tColor.value = target.texture;
+  uniforms.tDepth.value = depthTexture;
+  uniforms.aperture.value = .0014;
+  uniforms.maxblur.value = .008;
+  uniforms.nearClip.value = camera.near;
+  uniforms.farClip.value = camera.far;
+  const material = new T.ShaderMaterial({
+    defines: { ...BokehShader.defines, DEPTH_PACKING: 0 },
+    uniforms,
+    vertexShader: BokehShader.vertexShader,
+    fragmentShader: BokehShader.fragmentShader.replace("gl_FragColor.a = 1.0;", `
+      gl_FragColor.a = 1.0;
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    `),
+    depthTest: false,
+    depthWrite: false,
+  });
+  const quad = new FullScreenQuad(material);
   return {
     render(distance: number) {
-      depth.materialBokeh.uniforms.focus.value = distance;
-      composer.render(0);
-    },
-    resize(width: number, height: number, ratio: number) {
-      composer.setPixelRatio(ratio);
-      composer.setSize(width, height);
+      const { width, height } = renderer.domElement;
+      target.setSize(width, height);
+      uniforms.aspect.value = width / height;
+      uniforms.focus.value = distance;
+      // Capture scene color and depth together, then apply bokeh and color output in one pass.
+      renderer.setRenderTarget(target);
+      try {
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(null);
+      }
+      quad.render(renderer);
     },
     dispose() {
-      depth.dispose();
-      output.dispose();
-      composer.dispose();
+      quad.dispose();
+      material.dispose();
+      target.dispose();
     },
   };
 }
@@ -261,8 +281,9 @@ export function createAtlas(
   let introElapsed: number | null = null;
   let introStarts: { x: number; y: number }[] | null = null;
   let lastMotionFrame = 0;
-  let slowMotionFrames = 0;
+  const motionQuality = { level: 0, slowFrames: 0, stableFrames: 0 };
   let motionScale = 1;
+  let labelsDirty = true;
   let warming = true;
   let introRequested = false;
   let warmupTimer: number | undefined;
@@ -289,6 +310,7 @@ export function createAtlas(
     camera.position.copy(eye);
     target.copy(look);
     camera.lookAt(target);
+    labelsDirty = true;
   }
 
   function applyIntro(elapsed: number, moveCamera = true) {
@@ -324,13 +346,7 @@ export function createAtlas(
     const frameGap = lastMotionFrame ? Math.max(0, now - lastMotionFrame) : 0;
     const delta = cinematicDelta(lastMotionFrame, now, software);
     lastMotionFrame = interactive ? now : 0;
-    if (interactive && !software) {
-      slowMotionFrames = delta > 25 ? slowMotionFrames + 1 : Math.max(0, slowMotionFrames - 1);
-      if (slowMotionFrames >= 4) {
-        motionScale = Math.max(.30, motionScale * .77);
-        slowMotionFrames = 0;
-      }
-    }
+    if (interactive && !software) motionScale = sampleAtlasMotion(motionQuality, frameGap);
     if (introElapsed !== null) {
       // Catch up on slow frames without skipping the arrival after a GPU stall.
       introElapsed += Math.min(frameGap, software ? 240 : 160);
@@ -392,7 +408,7 @@ export function createAtlas(
       renderFailed();
       return;
     }
-    if (introElapsed === null || markerFrames) projectLabels(markerFrames);
+    if (markerFrames || (introElapsed === null && (moving || labelsDirty))) projectLabels(markerFrames);
     if (introElapsed !== null || flight || atmospheric) invalidate();
   }
 
@@ -412,6 +428,7 @@ export function createAtlas(
   }
 
   function projectLabels(intro: ReturnType<typeof atlasIntroMarker>[] | null = null) {
+    if (!intro) labelsDirty = false;
     if (intro && !introStarts) {
       const tray = labels[0]?.parentElement;
       if (!tray || surface.parentElement?.dataset.atlas !== "ready" || !surface.parentElement.dataset.intro) return;
@@ -488,13 +505,13 @@ export function createAtlas(
     if (ratio === resolution) return;
     resolution = ratio;
     renderer.setDrawingBufferSize(width, height, ratio);
-    focusPass?.resize(width, height, ratio);
   }
 
   function resize() {
     width = surface.clientWidth;
     height = surface.clientHeight;
     if (!width || !height) return;
+    labelsDirty = true;
     introStarts = null;
     pinWidth = labels[0]?.offsetWidth || 120;
     pinHeight = labels[0]?.offsetHeight || 48;
@@ -540,6 +557,11 @@ export function createAtlas(
     controls.target.copy(target);
     controls.enabled = true;
     controls.update();
+  }
+
+  function orbitChanged() {
+    labelsDirty = true;
+    invalidate();
   }
 
   function playIntro() {
@@ -651,12 +673,12 @@ export function createAtlas(
     if (id && selected < 0) previousOverview ??= currentOverview(introElapsed !== null);
     finishIntro(false);
     selected = next;
+    labelsDirty = true;
     hovered = -1;
     const { eye: toEye, look: toTarget } = !id || reduced ? overviewPose(previousOverview) : focusPose(next);
     const wide = camera.aspect >= 1.12;
     if (id && wide && !coarse && !software && !reduced && !focusPass && renderer.extensions.has("EXT_color_buffer_float")) {
       focusPass = makeFocusPass(renderer, scene, camera);
-      focusPass.resize(surface.clientWidth, surface.clientHeight, renderer.getPixelRatio());
     }
     controls.enabled = false;
     if (reduced) {
@@ -815,7 +837,7 @@ export function createAtlas(
   canvas.addEventListener("pointerleave", clearPointer);
   canvas.addEventListener("pointercancel", clearPointer);
   document.addEventListener("visibilitychange", visibilityChanged);
-  controls.addEventListener("change", invalidate);
+  controls.addEventListener("change", orbitChanged);
   controls.addEventListener("start", () => { orbiting = true; });
   controls.addEventListener("end", () => { orbiting = false; invalidate(); });
   const observer = new ResizeObserver(resize);
@@ -849,7 +871,7 @@ export function createAtlas(
       if (queued) cancelAnimationFrame(queued);
       observer.disconnect();
       window.removeEventListener("resize", invalidate);
-      controls.removeEventListener("change", invalidate);
+      controls.removeEventListener("change", orbitChanged);
       controls.dispose();
       canvas.removeEventListener("pointerdown", pointerDown);
       canvas.removeEventListener("pointerup", pointerUp);

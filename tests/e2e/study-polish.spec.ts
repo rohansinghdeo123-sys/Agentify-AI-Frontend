@@ -7,6 +7,55 @@ test.beforeAll(async ({ request }) => {
   await request.get("/dashboard/study/session/compile-fixture?fresh=1", { timeout: 120_000 });
 });
 
+test("the tutor formats a live answer and keeps the reader's scroll position", async ({ page }) => {
+  await installWorkspaceMocks(page, "light", { state: "empty" });
+  await page.addInitScript((backend) => {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (input !== `${backend}/coach/chat/stream`) return nativeFetch(input, init);
+      const encoder = new TextEncoder();
+      const body = new ReadableStream({
+        start(controller) {
+          const onDelta = (event: Event) => {
+            const delta = (event as CustomEvent<string>).detail;
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "answer_delta", delta })}\n\n`));
+          };
+          window.addEventListener("test-study-delta", onDelta);
+          init?.signal?.addEventListener("abort", () => {
+            window.removeEventListener("test-study-delta", onDelta);
+            controller.close();
+          }, { once: true });
+          document.documentElement.dataset.testStudyStream = "open";
+        },
+      });
+      return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+    };
+  }, WORKSPACE_TEST_BACKEND);
+  await page.goto("/dashboard/study/session/stream-scroll-fixture?fresh=1");
+  await page.getByRole("textbox", { name: "Message your AI tutor" }).fill("Explain measurement and units.");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-test-study-stream", "open");
+
+  const sendDelta = (delta: string) => page.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent("test-study-delta", { detail }));
+  }, delta);
+  const thread = page.getByRole("log");
+  await sendDelta(`## Reading a measurement\n\n${"A measurement includes a number and a unit.\n\n".repeat(45)}`);
+  await expect(thread.getByRole("heading", { name: "Reading a measurement" })).toBeAttached();
+  await expect.poll(() => thread.evaluate((element) => (
+    element.scrollHeight - element.clientHeight - element.scrollTop
+  ))).toBeLessThanOrEqual(2);
+
+  await thread.evaluate((element) => element.scrollTo({ top: 0, behavior: "instant" }));
+  await sendDelta("The prefix kilo means one thousand.\n\n");
+  await expect(thread.getByText("The prefix kilo means one thousand.")).toBeAttached();
+  expect(await thread.evaluate((element) => element.scrollTop)).toBe(0);
+
+  await page.getByRole("button", { name: "Stop response" }).click();
+  await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
+  await expect(thread.getByText("The prefix kilo means one thousand.")).toBeAttached();
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`Study history and tutor stay readable and recoverable in ${theme}`, async ({ page }, testInfo) => {
     await installWorkspaceMocks(page, theme, { state: "empty" });

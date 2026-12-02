@@ -65,12 +65,11 @@
   align-items: end;
   gap: 1.4rem;
   border-bottom: 1px solid var(--study-border);
-  background: color-mix(in srgb, var(--study-canvas) 88%, transparent);
+  background: var(--study-canvas);
   padding-top: max(4.25rem, calc(env(safe-area-inset-top) + 3.7rem));
   padding-right: max(1.15rem, calc((100% - 78rem) / 2), env(safe-area-inset-right));
   padding-bottom: 1rem;
   padding-left: max(1.15rem, calc((100% - 78rem) / 2), env(safe-area-inset-left));
-  backdrop-filter: blur(22px) saturate(135%);
 }
 
 .headingBlock {
@@ -101,7 +100,11 @@
   font-weight: 760;
   white-space: nowrap;
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.055);
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 160ms ease;
+  transition:
+    border-color var(--ds-duration-fast) var(--ds-ease-standard),
+    color var(--ds-duration-fast) var(--ds-ease-standard),
+    background-color var(--ds-duration-fast) var(--ds-ease-standard),
+    transform var(--ds-duration-fast) var(--ds-ease-standard);
 }
 
 .backLink {
@@ -596,9 +599,8 @@
   position: relative;
   z-index: 5;
   border-top: 1px solid var(--study-border);
-  background: color-mix(in srgb, var(--study-canvas) 87%, transparent);
+  background: var(--study-canvas);
   padding: 0.65rem max(1rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-  backdrop-filter: blur(24px) saturate(145%);
 }
 
 .composerWrap,
@@ -716,7 +718,11 @@
   border-radius: 0.72rem;
   background: var(--study-soft);
   color: var(--study-muted);
-  transition: transform 150ms ease, border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+  transition:
+    transform var(--ds-duration-fast) var(--ds-ease-standard),
+    border-color var(--ds-duration-fast) var(--ds-ease-standard),
+    color var(--ds-duration-fast) var(--ds-ease-standard),
+    background-color var(--ds-duration-fast) var(--ds-ease-standard);
 }
 
 .iconButton:hover:not(:disabled) {
@@ -736,6 +742,9 @@
   background: color-mix(in srgb, var(--study-accent) 88%, #000);
   transform: translateY(-1px);
 }
+
+.iconButton:not(:disabled):active,
+.sendButton:not(:disabled):active { transform: translateY(1px); }
 
 .iconButton:disabled,
 .sendButton:disabled { cursor: not-allowed; opacity: 0.42; }
@@ -991,6 +1000,8 @@
   .headerActions button:hover,
   .iconButton:hover:not(:disabled),
   .sendButton:hover:not(:disabled),
+  .iconButton:not(:disabled):active,
+  .sendButton:not(:disabled):active,
   .starters button:hover { transform: none; }
 }
 /* ─── Planning ↔ Study Lab completion handoff ─── */

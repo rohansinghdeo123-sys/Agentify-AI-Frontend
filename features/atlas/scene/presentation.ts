@@ -34,6 +34,30 @@ export function cinematicDelta(previous: number, now: number, software = false) 
   return previous ? Math.max(0, Math.min(now - previous, software ? 160 : 64)) : 0;
 }
 
+const motionScales = [1, .84, .71, .60, .50, .42, .35, .30];
+
+export type AtlasMotionQuality = { level: number; slowFrames: number; stableFrames: number };
+
+export function sampleAtlasMotion(state: AtlasMotionQuality, frameGap: number) {
+  if (frameGap <= 0 || frameGap > 250) {
+    state.slowFrames = 0;
+    state.stableFrames = 0;
+    return motionScales[state.level];
+  }
+
+  state.slowFrames = frameGap > 21 ? state.slowFrames + 1 : 0;
+  state.stableFrames = frameGap <= 18 ? state.stableFrames + 1 : 0;
+  // Back off promptly under sustained load and restore detail more gradually.
+  if (state.slowFrames === 4) {
+    state.level = Math.min(motionScales.length - 1, state.level + 1);
+    state.slowFrames = 0;
+  } else if (state.stableFrames === 32) {
+    state.level = Math.max(0, state.level - 1);
+    state.stableFrames = 0;
+  }
+  return motionScales[state.level];
+}
+
 export function atlasPixelRatio(
   width: number,
   height: number,

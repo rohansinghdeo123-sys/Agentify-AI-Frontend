@@ -497,6 +497,7 @@ function LineChart({
 }) {
   const chartTitleId = useId();
   const chartDescriptionId = useId();
+  const chartAreaId = useId();
   if (!labels.length || !series.some((s) => s.data.some((v) => Number.isFinite(v)))) {
     return <EmptyState title="No trend data" detail="Timestamped sessions are required to render this chart." />;
   }
@@ -524,9 +525,15 @@ function LineChart({
   }, "");
   const areaPath = `${path} L ${points[points.length - 1]?.x ?? padding.left} ${baseline} L ${points[0]?.x ?? padding.left} ${baseline} Z`;
   const summary = `${velocitySeries.label} ranges from ${minValue}${valueSuffix} to ${maxValue}${valueSuffix} across ${labels.length} periods.`;
+  const labelIndices = (limit: number) => {
+    const count = Math.min(limit, labels.length);
+    return new Set(Array.from({ length: count }, (_, index) => Math.round(index * (labels.length - 1) / Math.max(1, count - 1))));
+  };
+  const wideLabels = labelIndices(7);
+  const compactLabels = labelIndices(4);
 
   return (
-    <div className={cn("progress-chart-frame relative min-h-[430px] overflow-hidden rounded-[1.6rem] border border-[#1A2C3C] bg-[#050A0D] px-5 py-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_18px_56px_rgba(0,0,0,0.24)]", styles.chartPalette)}>
+    <div className={cn("progress-chart-frame relative overflow-hidden rounded-[1.6rem] border border-[#1A2C3C] bg-[#050A0D] px-5 py-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_18px_56px_rgba(0,0,0,0.24)] sm:min-h-[430px]", styles.chartPalette)}>
       <div className="progress-chart-grid pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(20,184,166,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(20,184,166,0.03)_1px,transparent_1px)] bg-[size:64px_64px] opacity-45" />
       <div className="progress-chart-wash pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_58%_36%,rgba(255,170,10,0.045),transparent_26%),linear-gradient(180deg,rgba(5,10,13,0)_0%,rgba(5,10,13,0.84)_100%)]" />
 
@@ -543,25 +550,18 @@ function LineChart({
       <div role="region" aria-label="XP velocity chart" tabIndex={0} className={cn("relative overflow-x-auto", styles.scrollRegion)}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="relative h-[335px] w-full min-w-[440px] overflow-visible"
+        className={cn("relative block w-full overflow-visible", styles.velocityPlot)}
         role="img"
         aria-labelledby={`${chartTitleId} ${chartDescriptionId}`}
       >
         <title id={chartTitleId}>XP velocity trend</title>
         <desc id={chartDescriptionId}>{summary}</desc>
         <defs>
-          <linearGradient id="analyticsXpArea" x1="0" x2="0" y1="0" y2="1">
+          <linearGradient id={chartAreaId} x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor="var(--analytics-chart-line)" stopOpacity="0.46" />
             <stop offset="48%" stopColor="var(--analytics-chart-line)" stopOpacity="0.18" />
             <stop offset="100%" stopColor="var(--analytics-chart-line)" stopOpacity="0" />
           </linearGradient>
-          <filter id="analyticsLineGlow" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="1.45" result="coloredBlur" />
-            <feMerge>
-              <feMergeNode in="coloredBlur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
 
         {ticks.map((tick) => {
@@ -579,13 +579,14 @@ function LineChart({
                 strokeWidth={tick === 0 ? 0.42 : 0.32}
               />
               <text
-                x={padding.left - 6.4}
-                y={yPos - 1}
+                x={padding.left - 2}
+                y={yPos}
+                dominantBaseline="middle"
                 fill="var(--analytics-chart-label)"
-                fontSize="2.9"
+                className={styles.chartLabel}
                 fontFamily="inherit"
                 fontWeight="600"
-                textAnchor="start"
+                textAnchor="end"
               >
                 {Math.round(tick)}
                 {valueSuffix}
@@ -594,16 +595,15 @@ function LineChart({
           );
         })}
 
-        <path d={areaPath} fill="url(#analyticsXpArea)" />
+        <path d={areaPath} fill={`url(#${chartAreaId})`} />
         <path
           d={path}
           fill="none"
           stroke="var(--analytics-chart-line)"
           strokeLinecap="round"
           strokeLinejoin="round"
-          strokeWidth="0.92"
-          opacity="0.24"
-          transform="translate(0, 0.7)"
+          strokeWidth="1.7"
+          opacity="0.15"
         />
         <path
           d={path}
@@ -611,20 +611,20 @@ function LineChart({
           stroke="var(--analytics-chart-line)"
           strokeLinecap="round"
           strokeLinejoin="round"
-          strokeWidth="0.95"
-          filter="url(#analyticsLineGlow)"
+          strokeWidth="0.75"
         />
 
-        {labels.map((label, i) => (
+        {labels.map((label, i) => (wideLabels.has(i) || compactLabels.has(i)) && (
           <text
             key={i}
             x={x(i)}
             y={height - 2}
             fill="var(--analytics-chart-label)"
-            fontSize="3"
+            className={styles.chartLabel}
+            data-chart-label={compactLabels.has(i) ? "compact" : "wide"}
             fontFamily="inherit"
             fontWeight="600"
-            textAnchor="middle"
+            textAnchor={i === labels.length - 1 ? "end" : i === 0 ? "start" : "middle"}
           >
             {label}
           </text>

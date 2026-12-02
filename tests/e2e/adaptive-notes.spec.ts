@@ -24,6 +24,36 @@ const lesson: ChapterNotes = {
 };
 const url = `/dashboard/study/notes/${lesson.chapter.slug}?topic=${lesson.topic_id}&classLevel=Class+8&subject=Science`;
 
+test("the notes countdown preserves page controls until the study session expires", async ({ page }) => {
+  await installWorkspaceMocks(page);
+  const now = Date.now();
+  const deadline = new Date(now + 60_000).toISOString();
+  await page.clock.install({ time: now });
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route => route.fulfill({
+    headers,
+    json: { ...lesson, study_session: { ends_at: deadline, remaining_seconds: 60 } },
+  }));
+  await page.goto(`${url}&planned=1&startSession=1`);
+
+  const countdown = page.getByRole("timer");
+  const askAI = page.getByRole("link", { name: "Ask AI about this page" });
+  const nextPage = page.getByRole("button", { name: "Next", exact: true });
+  await expect(countdown).toContainText("remaining");
+  await expect(nextPage).toBeEnabled();
+  const initialCountdown = await countdown.textContent();
+  const askHref = await askAI.getAttribute("href");
+  expect(askHref).toBeTruthy();
+
+  await page.clock.fastForward(2_000);
+  await expect(countdown).not.toHaveText(initialCountdown ?? "");
+  await expect(askAI).toHaveAttribute("href", askHref!);
+  await expect(nextPage).toBeEnabled();
+
+  await page.clock.fastForward(60_000);
+  await expect(page.getByRole("status")).toContainText("Study time is up");
+  await expect(nextPage).toBeDisabled();
+});
+
 test("daily evidence is saved separately and the exact full source stays available", async ({page}) => {
   await installWorkspaceMocks(page);
   const id = "a".repeat(64);

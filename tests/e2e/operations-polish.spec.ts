@@ -88,6 +88,7 @@ for (const theme of ["light", "dark"] as const) {
     const chart = page.getByRole("region", { name: "XP velocity chart", exact: true });
     await expect(daily).toBeChecked();
     await expect(chart.getByRole("img")).toHaveAccessibleName(/across 14 periods/);
+    expect(await chart.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await daily.focus();
     await page.keyboard.press("ArrowRight");
     await expect(weekly).toBeChecked();
@@ -116,6 +117,7 @@ for (const theme of ["light", "dark"] as const) {
     await captureAndAudit(page, testInfo, `analytics-${theme}`);
     if (isMobile) {
       await captureNarrowMobile(page, testInfo, `analytics-${theme}`);
+      expect(await chart.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
       await expect.poll(() => matrix.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
       await matrix.focus();
       await page.keyboard.press("ArrowRight");

@@ -78,7 +78,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: clamp(1.25rem, 4vw, 4rem);
-  animation: reveal 480ms var(--ds-ease-standard) both;
+  animation: reveal var(--ds-duration-slow) var(--ds-ease-standard) both;
 }
 
 .heroCopy {
@@ -189,7 +189,7 @@
   display: grid;
   grid-template-columns: minmax(19rem, 0.78fr) minmax(31rem, 1.22fr);
   gap: clamp(0.8rem, 1.4vw, 1.1rem);
-  animation: reveal 500ms 80ms var(--ds-ease-standard) both;
+  animation: reveal var(--ds-duration-slow) var(--ds-ease-standard) both;
 }
 
 .todayPanel,
@@ -197,9 +197,8 @@
   min-width: 0;
   border: 1px solid var(--ds-border);
   border-radius: clamp(1.2rem, 2vw, 1.55rem);
-  background: color-mix(in srgb, var(--ds-surface-elevated) 90%, transparent);
+  background: var(--ds-surface-elevated);
   box-shadow: var(--ds-shadow-md);
-  backdrop-filter: blur(20px) saturate(120%);
 }
 
 .todayPanel {
@@ -336,6 +335,8 @@
   box-shadow: 0 0.55rem 1.2rem color-mix(in srgb, var(--ds-accent-teal) 18%, transparent);
   transform: translateY(-1px);
 }
+
+.continueAction:active { transform: translateY(1px); }
 
 .continueAction svg {
   width: 0.84rem;
@@ -891,7 +892,7 @@ a.queueRow:hover {
     transition: none;
   }
 
-  .continueAction:hover,
+  .continueAction:is(:hover, :active),
   .primaryButton:hover,
   .secondaryButton:hover {
     transform: none;

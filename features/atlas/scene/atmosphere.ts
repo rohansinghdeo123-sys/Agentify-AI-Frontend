@@ -58,11 +58,12 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   group.name = "Atmosphere and mountain ranges";
   parent.add(group);
   const daylight = { value: 0 };
+  // Let opaque geometry write depth first so the sky shader runs only in the gaps.
   mesh(group, new T.SphereGeometry(154, 32, 20), new T.ShaderMaterial({
     vertexShader: skyVertex, fragmentShader: skyFragment, side: T.BackSide,
     uniforms: { daylight },
     depthWrite: false,
-  })).renderOrder = -20;
+  })).renderOrder = 1;
   const water = mesh(group, new T.PlaneGeometry(60, 43), new T.ShaderMaterial({
     vertexShader: skyVertex, fragmentShader: waterFragment, transparent: true, depthWrite: false,
   }), [0, -.76, 4]);

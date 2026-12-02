@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError } from "@/lib/apiClient";
 import { PLANNING_PROFICIENCY_OPTIONS } from "@/features/planning/contracts";
@@ -8,6 +8,8 @@ import { saveDailyNotesEvent, type DailyNotesFeedback, type DailyNotesTask } fro
 import { NoteLearningText, NotesSourceBadge } from "./NoteLearningBlocks";
 import ThemedNotePoints from "./ThemedNotePoints";
 import styles from "./topic-notes.module.css";
+
+const DailyTeachingPoints = memo(ThemedNotePoints);
 
 const teaching = {
   foundation: {label: "Build the foundation", detail: "Start with the idea and follow the reasoning before trying the check."},
@@ -94,7 +96,8 @@ export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpe
   };
 
   const guided = support || Boolean(feedback);
-  const notes = task.blocks.length ? <ThemedNotePoints text="" blocks={task.blocks} /> : null;
+  const notes = task.blocks.length ? <DailyTeachingPoints text="" blocks={task.blocks} /> : null;
+  const actionLabel = !item ? "Mark this focus reviewed" : item.kind === "self_check" ? "Reveal the reasoning" : "Check my answer";
 
   return <article className={styles.card} data-tone={task.recall_only ? 2 : 0}>
     <div className={styles.eyebrow}><span>{task.recall_only ? "Scheduled recall" : lesson.label}</span><span className={styles.badge}>{label}</span></div>
@@ -114,8 +117,9 @@ export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpe
           {assisted && <p>Answer with support. This attempt is for practice.</p>}
         </>}
       </> : null}
-      {!feedback && !read && <button type="submit" className={styles.markRead} disabled={working || timedOut || Boolean(item && item.kind !== "self_check" && !answer.trim())}>
-        {working ? "Saving…" : !item ? "Mark this focus reviewed" : item.kind === "self_check" ? "Reveal the reasoning" : "Check my answer"}
+      {!feedback && !read && <button type="submit" className={`${styles.markRead} ${styles.checkAction}`} aria-busy={working} disabled={working || timedOut || Boolean(item && item.kind !== "self_check" && !answer.trim())}>
+        <span className={styles.checkActionLabel}>{actionLabel}</span>
+        {working && <span>{item && item.kind !== "self_check" ? "Checking…" : "Saving…"}</span>}
       </button>}
       {feedback && <div className={styles.interrupt} role="status">
         <strong>{feedback.correct === null ? "Compare your reasoning" : feedback.correct ? "Correct" : "Review this step"}</strong>

@@ -68,8 +68,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import styles from "./study-session.module.css";
@@ -309,11 +311,9 @@ function SourceDrawer({ sources }: { sources?: CoachSources }) {
 function TutorAnswer({
   content,
   blocks = [],
-  streaming,
 }: {
   content: string;
   blocks?: AdaptiveAnswerBlock[];
-  streaming: boolean;
 }) {
   if (blocks.length) {
     return (
@@ -321,13 +321,75 @@ function TutorAnswer({
         {blocks.map((block, index) => (
           <section key={`${block.title}-${index}`} className={styles.answerBlock}>
             {block.title ? <h3>{block.title}</h3> : null}
-            <RichMarkdown content={block.content} streaming={streaming && index === blocks.length - 1} />
+            <RichMarkdown content={block.content} />
           </section>
         ))}
       </div>
     );
   }
-  return <RichMarkdown content={content} streaming={streaming} />;
+  return <RichMarkdown content={content} />;
+}
+
+function createLiveAnswer() {
+  // Keep network chunks out of conversation state until the turn settles.
+  let text = "";
+  let visibleText = "";
+  let lastUpdate = -Infinity;
+  let timer: number | null = null;
+  const listeners = new Set<() => void>();
+
+  const publish = () => {
+    timer = null;
+    lastUpdate = performance.now();
+    visibleText = text;
+    listeners.forEach((listener) => listener());
+  };
+
+  return {
+    getText: () => text,
+    getSnapshot: () => visibleText,
+    getServerSnapshot: () => "",
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    append(delta: string) {
+      text += delta;
+      if (timer !== null) return;
+      // Show the first text immediately, then limit repeated Markdown parsing.
+      const wait = 80 - (performance.now() - lastUpdate);
+      if (wait <= 0) publish();
+      else timer = window.setTimeout(publish, wait);
+    },
+    reset() {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      lastUpdate = -Infinity;
+      text = "";
+      visibleText = "";
+    },
+  };
+}
+
+function LiveTutorAnswer({
+  answer,
+  fallback,
+  onUpdate,
+}: {
+  answer: ReturnType<typeof createLiveAnswer>;
+  fallback: ReactNode;
+  onUpdate: () => void;
+}) {
+  const content = useSyncExternalStore(answer.subscribe, answer.getSnapshot, answer.getServerSnapshot);
+  useEffect(() => {
+    if (content) onUpdate();
+  }, [content, onUpdate]);
+
+  return content.trim() ? (
+    <div className={styles.answerBody}>
+      <RichMarkdown content={content} streaming />
+    </div>
+  ) : fallback;
 }
 
 function CopyAnswerButton({ value }: { value: string }) {
@@ -611,12 +673,15 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
 
   const [completionResult, setCompletionResult] = useState<StudyRouteAdvanceResult | null>(null);
   const [studyLabCompleting, setStudyLabCompleting] = useState(false);
+  const [liveAnswer] = useState(createLiveAnswer);
   const abortRef = useRef<AbortController | null>(null);
   const lastRequestRef = useRef<StudyTutorRequestSnapshot | null>(null);
   const activityRef = useRef(false);
   const restoredRef = useRef("");
   const entryPreparedRef = useRef("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const followThreadRef = useRef(true);
+  const scrollFrameRef = useRef<number | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
@@ -691,10 +756,13 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
     if (window.speechSynthesis) window.speechSynthesis.getVoices();
     return () => {
       abortRef.current?.abort();
+      liveAnswer.reset();
+      if (scrollFrameRef.current !== null) window.cancelAnimationFrame(scrollFrameRef.current);
+      scrollFrameRef.current = null;
       recognitionRef.current?.stop();
       window.speechSynthesis?.cancel();
     };
-  }, []);
+  }, [liveAnswer]);
 
   useEffect(() => {
     if (!composerMenuOpen) return;
@@ -738,10 +806,20 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
     });
   }, [conversationId, loadingAnswer, messages, scope, setConversations, userId]);
 
+  const followLatestMessage = useCallback(() => {
+    if (!followThreadRef.current || scrollFrameRef.current !== null) return;
+    scrollFrameRef.current = window.requestAnimationFrame(() => {
+      scrollFrameRef.current = null;
+      const thread = scrollRef.current;
+      if (thread && followThreadRef.current) {
+        thread.scrollTo({ top: thread.scrollHeight, behavior: "instant" });
+      }
+    });
+  }, []);
+
   useEffect(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: reduced || loadingAnswer ? "auto" : "smooth" });
-  }, [loadingAnswer, messages]);
+    followLatestMessage();
+  }, [followLatestMessage, loadingAnswer, messages]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => headingRef.current?.focus({ preventScroll: true }), 0);
@@ -766,15 +844,6 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
       const next = [...current];
       const last = next[next.length - 1];
       if (last?.role === "coach") next[next.length - 1] = { ...last, ...patch };
-      return next;
-    });
-  };
-
-  const appendCoachDelta = (delta: string) => {
-    setMessages((current) => {
-      const next = [...current];
-      const last = next[next.length - 1];
-      if (last?.role === "coach") next[next.length - 1] = { ...last, content: `${last.content}${delta}` };
       return next;
     });
   };
@@ -815,6 +884,9 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
     const controller = new AbortController();
     abortRef.current?.abort();
     abortRef.current = controller;
+    const isCurrentTurn = () => abortRef.current === controller && !controller.signal.aborted;
+    liveAnswer.reset();
+    followThreadRef.current = true;
     setInput("");
     clearDraft();
     setAttachments([]);
@@ -870,11 +942,15 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
         },
         {
           signal: controller.signal,
-          onStage: (stage) => setStages((current) => applyStageUpdate(current, stage)),
-          onDelta: appendCoachDelta,
+          onStage: (stage) => {
+            if (isCurrentTurn()) setStages((current) => applyStageUpdate(current, stage));
+          },
+          onDelta: (delta) => {
+            if (isCurrentTurn()) liveAnswer.append(delta);
+          },
         },
       );
-      if (controller.signal.aborted) return;
+      if (!isCurrentTurn()) return;
       updateLastCoachMessage({
         content: result.answer || TUTOR_TEMPORARY_ERROR_MESSAGE,
         timestamp: getTime(),
@@ -896,29 +972,34 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
       }
       if (request.fromVoice) speakTutorResponse(result.answer);
     } catch (requestError) {
-      if (controller.signal.aborted) return;
+      if (!isCurrentTurn()) return;
       const message = studyErrorMessage(requestError);
       setError(message);
       setFailedRequest(request);
       updateLastCoachMessage({ content: TUTOR_TEMPORARY_ERROR_MESSAGE, timestamp: getTime() });
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setLoadingAnswer(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        liveAnswer.reset();
+        setLoadingAnswer(false);
+      }
     }
   };
 
   const stopGenerating = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    const content = liveAnswer.getText().trim();
+    liveAnswer.reset();
     setLoadingAnswer(false);
     updateLastCoachMessage({
-      content: messages.at(-1)?.content.trim() || "Stopped. Edit your question or try again when you are ready.",
+      content: content || "Stopped. Edit your question or try again when you are ready.",
       timestamp: getTime(),
     });
   };
 
   const startNewConversation = () => {
-    abortRef.current?.abort();
+    if (abortRef.current) stopGenerating();
     router.push(studySessionHref(`study-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`, scope, { fresh: true }));
   };
 
@@ -1168,6 +1249,10 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
       <div
         ref={scrollRef}
         className={styles.threadScroll}
+        onScroll={(event) => {
+          const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+          followThreadRef.current = scrollHeight - scrollTop - clientHeight <= 96;
+        }}
         role="log"
         aria-live={loadingAnswer ? "off" : "polite"}
         aria-relevant="additions text"
@@ -1198,19 +1283,25 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
                   <div className={styles.coachMeta}>
                     <strong>{coachName}</strong><span>Tutor</span>{message.timestamp ? <time>{message.timestamp}</time> : null}
                   </div>
-                  {!message.content.trim() ? (
-                    <div className={styles.thinking} role="status">
-                      <ChatThinkingLogo state="thinking" size={70} label="" />
-                      <div>
-                        <strong>{stages.find((stage) => stage.status === "active")?.title || `${coachName} is preparing your answer`}</strong>
-                        <span>{stages.find((stage) => stage.status === "active")?.detail || "Choosing the clearest learning route."}</span>
-                      </div>
-                    </div>
-                  ) : (
+                  {loadingAnswer && index === latestCoachIndex ? (
+                    <LiveTutorAnswer
+                      answer={liveAnswer}
+                      onUpdate={followLatestMessage}
+                      fallback={
+                        <div className={styles.thinking} role="status">
+                          <ChatThinkingLogo state="thinking" size={70} label="" />
+                          <div>
+                            <strong>{stages.find((stage) => stage.status === "active")?.title || `${coachName} is preparing your answer`}</strong>
+                            <span>{stages.find((stage) => stage.status === "active")?.detail || "Choosing the clearest learning route."}</span>
+                          </div>
+                        </div>
+                      }
+                    />
+                  ) : message.content.trim() ? (
                     <>
                       <SourceDrawer sources={message.sources} />
                       <div className={styles.answerBody}>
-                        <TutorAnswer content={message.content} blocks={message.blocks} streaming={loadingAnswer && index === latestCoachIndex} />
+                        <TutorAnswer content={message.content} blocks={message.blocks} />
                       </div>
                       {!loadingAnswer && index === latestCoachIndex ? (
                         <TutorActions
@@ -1222,7 +1313,7 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
                         />
                       ) : null}
                     </>
-                  )}
+                  ) : null}
                 </article>
               </div>
             ))}
