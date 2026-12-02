@@ -61,6 +61,7 @@ export default function LearningJourney({
   const markers = useRef<(HTMLLIElement | null)[]>([]);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const atlas = useRef<AtlasRuntime | null>(null);
+  const themeShade = useRef<HTMLDivElement>(null);
   const selected = useRef<LearningModeId | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const active = LEARNING_WORKSPACE_STEPS.find((step) => step.id === choice);
@@ -88,6 +89,8 @@ export default function LearningJourney({
     let returning = readJourneyReturn(returnKey);
     let introStarted = false;
     let presented = false;
+    let daylight = root.dataset.theme === "light";
+    let lighting: Animation | undefined;
     function rememberIntro() {
       try { sessionStorage.setItem(introKey, "1"); } catch { /* Storage is optional. */ }
     }
@@ -107,8 +110,21 @@ export default function LearningJourney({
     }
     function syncPreferences() {
       const reduce = motion.matches || root.dataset.motion === "reduced";
+      const nextDaylight = root.dataset.theme === "light";
+      if (reduce) lighting?.cancel();
+      if (nextDaylight !== daylight) {
+        daylight = nextDaylight;
+        lighting?.cancel();
+        const shade = themeShade.current;
+        if (!reduce && shade?.animate && !shade.parentElement?.hasAttribute("data-intro")) {
+          lighting = shade.animate([{ opacity: .36 }, { opacity: 0 }], {
+            duration: 300,
+            easing: "ease-out",
+          });
+        }
+      }
       setReduced(reduce);
-      atlas.current?.preferences(root.dataset.theme === "light", reduce);
+      atlas.current?.preferences(daylight, reduce);
       return reduce;
     }
     const preferences = new MutationObserver(syncPreferences);
@@ -170,6 +186,7 @@ export default function LearningJourney({
       cancelled = true;
       cancelAnimationFrame(focusFrame);
       preferences.disconnect();
+      lighting?.cancel();
       motion.removeEventListener("change", syncPreferences);
       atlas.current?.dispose();
       atlas.current = null;
@@ -196,6 +213,7 @@ export default function LearningJourney({
       }}>
       <h1 id="learning-journey-title" className={styles.title}>Your Learning <em>Journey</em></h1>
       <div ref={surface} className={styles.surface} aria-hidden="true" />
+      <div ref={themeShade} className={styles.themeShade} data-atlas-theme-wash aria-hidden="true" />
       {atlasPhase === "loading" && <p className={styles.loading} role="status">Loading your 3D journey…</p>}
 
       <div className={styles.map}>
@@ -256,7 +274,7 @@ export default function LearningJourney({
       )}
 
       {active ? (
-        <section key={active.id} id="workspace-preview" className={styles.preview} aria-labelledby="workspace-preview-title">
+        <section key={active.id} id="workspace-preview" className={styles.preview} data-mode={active.id} aria-labelledby="workspace-preview-title">
           <div className={styles.previewHeading}>
             <div>
               <p className={styles.kicker}>

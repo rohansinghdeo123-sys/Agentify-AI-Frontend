@@ -10,6 +10,8 @@ import {
 
 export const metadata = {
   title: "Terms of Service - AgentifyAI",
+  description: "Read the terms for using AgentifyAI for study, practice, and exam preparation.",
+  alternates: { canonical: "https://agentifyai.in/terms" },
 };
 
 const termsSections = [

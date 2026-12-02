@@ -1,0 +1,17 @@
+.marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  transform: translate(var(--selection-x, 0px), var(--selection-y, 0px)) translate(-50%, -100%);
+  transition: transform var(--ds-duration-slow) var(--ds-ease-standard), width var(--ds-duration-slow) var(--ds-ease-standard);
+}
+
+.marker:not([data-positioned]) { visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .marker { transition: none; }
+}
+
+:global(html[data-motion="reduced"]) .marker { transition: none; }

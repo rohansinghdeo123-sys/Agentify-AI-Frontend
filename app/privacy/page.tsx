@@ -10,6 +10,8 @@ import {
 
 export const metadata = {
   title: "Privacy Policy - AgentifyAI",
+  description: "Learn how AgentifyAI handles student data and how to request access to or deletion of your data.",
+  alternates: { canonical: "https://agentifyai.in/privacy" },
 };
 
 const privacySections = [

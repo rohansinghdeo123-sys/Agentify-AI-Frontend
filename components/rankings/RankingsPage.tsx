@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { AppIcon, LoadingSkeleton } from "@/components/ui/Polished";
+import SelectionAccent from "@/components/ui/SelectionAccent";
 import {
   createRankChase,
   formatRankNumber,
@@ -904,6 +905,7 @@ export function RankingsExperience({
 
         <div className={styles.commandRail}>
           <div className={styles.tabs} role="tablist" aria-label="Global rankings views">
+            <SelectionAccent active={activeView} selector='button[aria-selected="true"]' className="journey-tab-crest" />
             <button
               ref={(node) => { tabRefs.current[0] = node; }}
               id="rankings-tab-leaderboard"

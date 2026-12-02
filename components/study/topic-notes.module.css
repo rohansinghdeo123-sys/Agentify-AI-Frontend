@@ -94,10 +94,14 @@
 
 .reader :global(.journey-progress) { margin-block: .75rem; }
 
-.reader .navigation button[aria-pressed="true"] {
-  background: #0f766e;
-  color: #fff;
-  border-color: transparent;
+.viewTabs {
+  position: relative;
+}
+
+.reader .viewTabs button[aria-pressed="true"] {
+  background: var(--ds-accent-teal-soft);
+  color: var(--ds-text-primary);
+  border-color: var(--ds-border-strong);
 }
 
 .dailyCheck { display: grid; gap: .7rem; margin-block: 1.2rem; }

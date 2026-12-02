@@ -1,6 +1,7 @@
 "use client";
 
 import { AppIcon } from "@/components/ui/Polished";
+import SelectionAccent from "@/components/ui/SelectionAccent";
 import { planningMcqHref } from "@/features/exam/mcq/planningScope";
 import { createConversationId } from "@/features/study/conversationUtils";
 import { studyNotesHref, studySessionHref } from "@/features/study/routes";
@@ -436,6 +437,8 @@ export default function PlanningActive() {
               <span>{portfolio.aggregate_progress.percentage}% across {portfolio.aggregate_progress.total_units} learning units</span>
             </div>
             <nav className={styles.portfolioChapters} aria-label="Planned chapters">
+              <SelectionAccent active={roadmap.chapter_slug} selector='button[aria-pressed="true"] > span:first-child'
+                anchor="top" className={styles.chapterBeacon} />
               {portfolio.chapters.map((chapter, index) => (
                 <button
                   key={chapter.chapter_slug}

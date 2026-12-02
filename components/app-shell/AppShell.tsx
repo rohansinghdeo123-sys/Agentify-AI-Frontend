@@ -4,6 +4,7 @@ import UserMenu from "@/components/app-shell/UserMenu";
 import ThemeToggle from "@/components/ThemeToggle";
 import ChatThinkingLogo from "@/components/brand/ChatThinkingLogo";
 import { AppIcon } from "@/components/ui/Polished";
+import SelectionAccent from "@/components/ui/SelectionAccent";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -53,6 +54,8 @@ export default function AppShell({
           </Link>
 
           <nav className="market-utility-navigation" aria-label="Learning insights">
+            <SelectionAccent active={isAnalytics ? "analytics" : isRankings ? "rankings" : null}
+              selector='a[aria-current="page"]' className="market-utility-indicator" />
             <Link href="/dashboard/analytics" className="market-utility-link" aria-label="Analytics" title={isLanding ? "Analytics" : undefined} aria-current={isAnalytics ? "page" : undefined}>
               <AppIcon name="analytics" />
               <span>Analytics</span>

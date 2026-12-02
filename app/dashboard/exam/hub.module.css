@@ -362,7 +362,8 @@
   border-radius: 0.9rem;
   background: color-mix(in srgb, var(--card-wash) 74%, var(--ds-surface-elevated));
   color: var(--card-accent);
-  transition: transform var(--ds-duration-normal) var(--ds-ease-standard);
+  transition: transform var(--ds-duration-normal) var(--ds-ease-standard),
+    border-color var(--ds-duration-fast) var(--ds-ease-standard);
 }
 
 .icon svg {
@@ -443,8 +444,10 @@
   transform: scale(1);
 }
 
-.card:hover .icon {
-  transform: rotate(-4deg) scale(1.04);
+.card:is(:hover, :focus-visible, :active) .icon {
+  transform: translateY(-3px) rotate(-4deg) scale(1.04);
+  border-color: var(--card-accent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--card-accent) 26%, transparent);
 }
 
 .card:hover .openAction svg {
@@ -545,8 +548,11 @@
     transition: none;
   }
 
+  .card:is(:hover, :focus-visible, :active) .icon,
   .card:is(:hover, :active),
   .recommendationAction:is(:hover, :active) {
     transform: none;
   }
 }
+
+:global(html[data-motion="reduced"]) .card:is(:hover, :focus-visible, :active) .icon { transform: none; }

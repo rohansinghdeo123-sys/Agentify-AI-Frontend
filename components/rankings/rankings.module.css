@@ -208,6 +208,7 @@
 }
 
 .tabs {
+  position: relative;
   display: flex;
   min-width: 0;
   align-self: stretch;
@@ -230,20 +231,6 @@
   transition: color 180ms ease, background-color 180ms ease;
 }
 
-.tabs button::after {
-  position: absolute;
-  right: 0.72rem;
-  bottom: 0;
-  left: 0.72rem;
-  height: 0.16rem;
-  border-radius: 999px 999px 0 0;
-  background: var(--league-gold);
-  content: "";
-  opacity: 0;
-  transform: scaleX(0.45);
-  transition: opacity 190ms ease, transform 190ms ease;
-}
-
 .tabs button:hover {
   background: var(--league-teal-soft);
   color: var(--league-text);
@@ -251,11 +238,6 @@
 
 .tabs button[aria-selected="true"] {
   color: var(--league-text);
-}
-
-.tabs button[aria-selected="true"]::after {
-  opacity: 1;
-  transform: scaleX(1);
 }
 
 .tabs button > svg {

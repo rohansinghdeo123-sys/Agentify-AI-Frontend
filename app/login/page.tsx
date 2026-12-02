@@ -177,6 +177,7 @@ function OtpBoxes({
           value={char}
           aria-label={`Digit ${index + 1}`}
           aria-invalid={invalid || undefined}
+          data-filled={Boolean(char) || undefined}
           aria-describedby={invalid ? "login-auth-error" : undefined}
           onChange={(event) => handleChange(index, event)}
           onFocus={(event) => event.currentTarget.select()}
@@ -425,6 +426,7 @@ export default function LoginPage() {
           )}
 
           <div
+            data-auth-step={granted ? "complete" : otpSent ? "code" : usePhone ? "phone" : "methods"}
             className={cn(
               "auth-login-panel mt-7 w-full max-w-[25rem] rounded-[1.65rem] p-5 text-left sm:p-6",
               shake && "animate-shake",
@@ -462,7 +464,7 @@ export default function LoginPage() {
                 </div>
 
                 {!usePhone ? (
-                  <div className="space-y-3.5">
+                  <div className="auth-step-fields space-y-3.5">
                     <button
                       type="button"
                       onClick={handleGoogleLogin}
@@ -497,7 +499,7 @@ export default function LoginPage() {
                     </button>
                   </div>
                 ) : (
-                  <form className="space-y-3" onSubmit={handlePhoneSubmit} noValidate>
+                  <form className="auth-step-fields space-y-3" onSubmit={handlePhoneSubmit} noValidate>
                     {!otpSent ? (
                       <label className="block" htmlFor="login-phone-number">
                         <span className="mb-1.5 block text-xs font-semibold text-[var(--agentify-muted-text)]">
@@ -585,6 +587,7 @@ export default function LoginPage() {
                 </div>
               </>
             )}
+            {usePhone && !granted ? <span key={otpSent ? "code" : "phone"} className="auth-page-edge" aria-hidden="true" /> : null}
           </div>
 
           {!granted ? (

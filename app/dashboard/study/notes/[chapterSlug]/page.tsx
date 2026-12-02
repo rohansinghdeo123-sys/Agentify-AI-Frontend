@@ -8,6 +8,7 @@ import DailyNotes, { useDailyNotesActivity } from "@/components/study/DailyNotes
 import { notePoints } from "@/components/study/notePoints";
 import noteStyles from "@/components/study/topic-notes.module.css";
 import { LoadingState } from "@/components/ui/Polished";
+import SelectionAccent from "@/components/ui/SelectionAccent";
 import { createConversationId } from "@/features/study/conversationUtils";
 import { studyNotesHref, studySessionHref } from "@/features/study/routes";
 import type { StudyScope } from "@/features/study/types";
@@ -327,7 +328,8 @@ function TopicNotesReader() {
     {finishOutcome === "sequence_read" ? <p role="status" className={noteStyles.sessionPortion}>You’ve read all the topics in this sequence.</p> :
       timeUp || finishOutcome === "time_up" ? <p role="status" className={noteStyles.sessionPortion}>Study time is up. Your place is saved.</p> :
       Number.isFinite(deadline) ? <NotesSessionTimer key={deadline} deadline={deadline} onExpire={setExpiredDeadline} /> : null}
-    {daily && <nav aria-label="Notes views" className={noteStyles.navigation}>
+    {daily && <nav aria-label="Notes views" className={`${noteStyles.navigation} ${noteStyles.viewTabs}`}>
+      <SelectionAccent active={showFull ? "full" : "today"} selector='button[aria-pressed="true"]' className="journey-tab-crest" />
       <button type="button" aria-pressed={!showFull} onClick={()=>setShowFull(false)}>Today’s notes</button>
       <button type="button" aria-pressed={showFull} onClick={()=>openFull()}>Full notes</button>
     </nav>}

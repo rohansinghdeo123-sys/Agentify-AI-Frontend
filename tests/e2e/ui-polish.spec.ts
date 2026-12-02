@@ -6,17 +6,22 @@ const wcagTags = ["wcag2a", "wcag2aa", "wcag21aa"];
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
 for (const theme of ["light", "dark"] as const) {
-  test(`login phone form stays readable and keyboard accessible in ${theme}`, async ({ page }, testInfo) => {
+  test(`login phone form stays readable and keyboard accessible in ${theme}`, async ({ page, isMobile }, testInfo) => {
     await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);
     await page.goto("/login");
     await expect(page.getByText("Personal agent", { exact: true })).toBeVisible();
     const logo = page.getByRole("link", { name: "AgentifyAI home" }).locator('[data-state="thinking"]');
     await expect(logo.locator(".chat-logo-sweep")).toHaveCSS("animation-name", "chat-logo-sweep");
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(logo.locator(".chat-logo-sweep")).toHaveCSS("animation-name", "none");
     await page.getByRole("button", { name: "Continue with phone" }).click();
     const phone = page.getByRole("textbox", { name: "Mobile number" });
     await expect(phone).toBeFocused();
+    await expect(page.locator('[data-auth-step="phone"] .auth-step-fields')).toHaveCSS("animation-name", "auth-phone-in");
+    const sweep = page.locator(".auth-page-edge");
+    if (isMobile) await expect(sweep).toBeHidden();
+    else await expect(sweep).toHaveCSS("animation-name", "auth-page-turn");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(logo.locator(".chat-logo-sweep")).toHaveCSS("animation-name", "none");
+    await expect(sweep).toBeHidden();
     await phone.fill("12");
     await page.getByRole("button", { name: "Send code" }).click();
     await expect(phone).toHaveAttribute("aria-invalid", "true");

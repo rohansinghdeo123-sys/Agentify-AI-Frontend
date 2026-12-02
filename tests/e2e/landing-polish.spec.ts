@@ -6,10 +6,10 @@ import { installWorkspaceMocks } from "./helpers/mockWorkspace";
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
 const destinations = [
-  { title: "Planning", href: "/dashboard/planning", action: "Open Planning" },
-  { title: "Study Lab", href: "/dashboard/study", action: "Open Study Lab" },
-  { title: "Revision", href: "/dashboard/revision", action: "Start a review" },
-  { title: "Exam", href: "/dashboard/exam", action: "Open Exam" },
+  { id: "planning", title: "Planning", href: "/dashboard/planning", action: "Open Planning" },
+  { id: "study", title: "Study Lab", href: "/dashboard/study", action: "Open Study Lab" },
+  { id: "revision", title: "Revision", href: "/dashboard/revision", action: "Start a review" },
+  { id: "exam", title: "Exam", href: "/dashboard/exam", action: "Open Exam" },
 ];
 
 for (const theme of ["light", "dark"] as const) {
@@ -64,11 +64,13 @@ for (const theme of ["light", "dark"] as const) {
         await pin.click();
       }
       await expect(pin).toHaveAttribute("aria-expanded", "true");
+      await expect(panel).toHaveAttribute("data-mode", destination.id);
       await expect(panel.getByRole("heading", { name: destination.title, exact: true })).toBeFocused();
       await expect(panel.getByRole("link", { name: destination.action })).toHaveAttribute("href", destination.href);
       if (destination.title === "Exam") {
         const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
         expect(results.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
+        expect(results.violations.map((violation) => violation.id)).not.toContain("image-alt");
       }
       if (isMobile) {
         await panel.getByRole("button", { name: "Close workspace preview" }).click();
