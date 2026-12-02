@@ -836,19 +836,6 @@ body {
     radial-gradient(circle at 88% 10%, rgba(242, 184, 75, 0.10), transparent 30%) !important;
 }
 
-[data-theme="light"] [data-theme-toggle] {
-  border-color: rgba(14, 116, 144, 0.18) !important;
-  background: linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 100%) !important;
-  color: #0E7490 !important;
-  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.04), 0 10px 24px rgba(14, 116, 144, 0.08);
-}
-
-[data-theme="light"] [data-theme-toggle]:hover {
-  border-color: rgba(14, 116, 144, 0.30) !important;
-  background: #ECFDF5 !important;
-  color: #0F172A !important;
-}
-
 [data-theme="light"] canvas {
   opacity: 0.36;
 }
@@ -5160,24 +5147,6 @@ body {
   color: var(--auth-final-muted);
 }
 
-.auth-scene-final .theme-toggle-button {
-  border-color: var(--auth-final-line);
-  background: var(--auth-final-soft-surface);
-  color: var(--auth-final-muted);
-  box-shadow: 0 10px 30px rgba(23, 35, 58, 0.06);
-}
-
-.auth-scene-final .theme-toggle-button:hover {
-  border-color: rgba(14, 116, 144, 0.30);
-  background: var(--auth-final-surface);
-  color: #0E7490;
-}
-
-[data-theme="dark"] .auth-scene-final .theme-toggle-button:hover {
-  border-color: rgba(94, 234, 212, 0.24);
-  color: #5EEAD4;
-}
-
 .auth-center {
   min-height: 0;
 }
@@ -5404,11 +5373,6 @@ body {
 
   .auth-brand-tagline {
     font-size: 0.75rem !important;
-  }
-
-  .auth-scene-final .theme-toggle-button {
-    border-radius: 0.8rem !important;
-    padding: 0.55rem 0.7rem !important;
   }
 
   .auth-center {
@@ -6072,16 +6036,14 @@ body {
   background: radial-gradient(circle at 50% 0%, rgba(14,116,144,0.18), transparent 46%) !important;
 }
 
-[data-theme="dark"] .dashboard-shell .dashboard-nav-card,
-[data-theme="dark"] .dashboard-shell .theme-toggle-button {
+[data-theme="dark"] .dashboard-shell .dashboard-nav-card {
   background: rgba(7,17,31,0.84) !important;
   border-color: rgba(255,255,255,0.10) !important;
   color: #CBD5E1 !important;
   box-shadow: 0 22px 70px rgba(0,0,0,0.34) !important;
 }
 
-[data-theme="dark"] .dashboard-shell .dashboard-nav-card:hover,
-[data-theme="dark"] .dashboard-shell .theme-toggle-button:hover {
+[data-theme="dark"] .dashboard-shell .dashboard-nav-card:hover {
   border-color: rgba(20,184,166,0.36) !important;
   color: #F8FAFC !important;
 }

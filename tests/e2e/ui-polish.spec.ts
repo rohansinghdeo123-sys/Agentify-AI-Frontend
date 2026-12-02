@@ -5,6 +5,36 @@ import { installWorkspaceMocks, WORKSPACE_TEST_BACKEND, WORKSPACE_TEST_USER_ID }
 const wcagTags = ["wcag2a", "wcag2aa", "wcag21aa"];
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
+test("the day and night toggle slides, persists, and supports reduced motion", async ({ page, isMobile }, testInfo) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 660 });
+  await page.goto("/login");
+  const toggle = page.getByRole("button", { name: "Dark theme" });
+  const thumb = toggle.locator("[data-theme-thumb]");
+  await expect(toggle.getByText("Day mode", { exact: true })).toBeVisible();
+  await expect(toggle).toHaveCSS("background-image", "none");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  const dayX = (await thumb.boundingBox())!.x;
+  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await toggle.screenshot({ path: testInfo.outputPath("day-toggle.png") });
+
+  await toggle.press("Space");
+  await expect(toggle).toBeFocused();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle.getByText("Night mode", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await thumb.boundingBox())!.x).toBeGreaterThan(dayX + 30);
+  await toggle.screenshot({ path: testInfo.outputPath("night-toggle.png"), animations: "disabled" });
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(thumb).toHaveCSS("transition-duration", "0s, 0s");
+  await toggle.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(toggle.getByText("Day mode", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`Sign-in options and email account creation fit in ${theme}`, async ({ page, isMobile }, testInfo) => {
     await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);

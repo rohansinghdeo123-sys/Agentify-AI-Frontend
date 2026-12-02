@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import styles from "./theme-toggle.module.css";
 
 type ThemeMode = "dark" | "light";
 const THEME_CHANGE_EVENT = "agentify-theme-change";
@@ -47,19 +48,19 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
       aria-label="Dark theme"
       aria-pressed={theme === "dark"}
       title={`Switch to ${nextTheme} theme`}
-      className="agentify-action ds-icon-button theme-toggle-button px-3"
+      className={compact ? `${styles.button} ${styles.compact}` : styles.button}
     >
-      <span className="theme-orbit" aria-hidden="true">
-        <svg viewBox="0 0 24 24" className="theme-orbit-sun h-4 w-4 fill-none stroke-current" strokeWidth="1.8">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" />
-        </svg>
-        <svg viewBox="0 0 24 24" className="theme-orbit-moon h-4 w-4 fill-none stroke-current" strokeWidth="1.8">
-          <path d="M20.2 15.1A8.2 8.2 0 0 1 8.9 3.8 8.3 8.3 0 1 0 20.2 15Z" />
-        </svg>
+      <span className={styles.caption} aria-hidden="true">
+        <span className={styles.dayLabel}>Day mode</span>
+        <span className={styles.nightLabel}>Night mode</span>
       </span>
-      <span className={compact ? "sr-only" : "theme-toggle-label"}>
-        {theme === "dark" ? "Light theme" : "Dark theme"}
+      <span className={styles.track} aria-hidden="true">
+        <span className={styles.nightSky} />
+        <span className={styles.shootingStar} />
+        <span className={styles.sun} />
+        <span className={styles.moon} />
+        <span className={styles.clouds} />
+        <span className={styles.thumb} data-theme-thumb />
       </span>
     </button>
   );
