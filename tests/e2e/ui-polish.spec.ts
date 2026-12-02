@@ -6,6 +6,44 @@ const wcagTags = ["wcag2a", "wcag2aa", "wcag21aa"];
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
 for (const theme of ["light", "dark"] as const) {
+  test(`Login and Create account share verified sign-in in ${theme}`, async ({ page, isMobile }, testInfo) => {
+    await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);
+    if (isMobile) await page.setViewportSize({ width: 320, height: 660 });
+    await page.goto("/login");
+    const signIn = page.getByRole("region", { name: "Sign in", exact: true });
+    const startX = (await signIn.boundingBox())!.x;
+    await expect(page.getByText("Welcome back.", { exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`split-signin-${theme}.png`), fullPage: true, animations: "disabled" });
+    const switchMode = signIn.getByRole("button", { name: "Create account", exact: true });
+    await switchMode.focus();
+    await page.keyboard.press("Enter");
+
+    const create = page.getByRole("region", { name: "Create account", exact: true });
+    await expect(create.getByRole("button", { name: "Sign in", exact: true })).toBeFocused();
+    await expect(create.getByRole("button", { name: "Continue with Google" })).toBeEnabled();
+    const phone = create.getByRole("button", { name: "Continue with phone" });
+    await expect(phone).toBeEnabled();
+    if (isMobile) {
+      expect((await create.boundingBox())!.x).toBeCloseTo(startX, 0);
+    } else {
+      await expect.poll(async () => (await create.boundingBox())!.x).toBeGreaterThan(startX + 250);
+    }
+    await expect(page.getByText("Start your learning journey.", { exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`split-signup-${theme}.png`), fullPage: true, animations: "disabled" });
+    const violations = (await new AxeBuilder({ page }).withTags(wcagTags).analyze()).violations;
+    expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+
+    await phone.click();
+    await expect(page.getByRole("textbox", { name: "Mobile number" })).toBeFocused();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(phone).toBeFocused();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await create.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(signIn).toHaveCSS("transition-duration", "0s");
+    await expect(signIn.getByRole("button", { name: "Create account", exact: true })).toBeFocused();
+  });
+
   test(`login phone form stays readable and keyboard accessible in ${theme}`, async ({ page, isMobile }, testInfo) => {
     await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);
     await page.goto("/login");

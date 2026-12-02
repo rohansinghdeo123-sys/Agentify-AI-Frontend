@@ -11,6 +11,7 @@ import { AlertState, AppIcon } from "@/components/ui/Polished";
 import { prepareJourneyAfterSignIn } from "@/features/learning-workspace/journeySession";
 import { primeBackend } from "@/lib/apiClient";
 import { readOtpInputDigits } from "@/lib/otpInput";
+import styles from "./auth-panel.module.css";
 
 const displayFont = localFont({
   src: [
@@ -208,6 +209,7 @@ export default function LoginPage() {
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [usePhone, setUsePhone] = useState(false);
+  const [creatingAccount, setCreatingAccount] = useState(false);
   const [authError, setAuthError] = useState("");
   const [sendingOtp, setSendingOtp] = useState(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
@@ -426,9 +428,11 @@ export default function LoginPage() {
           )}
 
           <div
+            data-auth-mode={granted ? undefined : creatingAccount ? "signup" : "signin"}
             data-auth-step={granted ? "complete" : otpSent ? "code" : usePhone ? "phone" : "methods"}
             className={cn(
-              "auth-login-panel mt-7 w-full max-w-[25rem] rounded-[1.65rem] p-5 text-left sm:p-6",
+              "mt-7 w-full text-left",
+              granted ? "auth-login-panel max-w-[25rem] rounded-[1.65rem] p-5 sm:p-6" : styles.card,
               shake && "animate-shake",
             )}
           >
@@ -449,17 +453,21 @@ export default function LoginPage() {
                 </div>
               </div>
             ) : (
-              <>
-                <div className="mb-5 text-center">
-                  <h2 className="auth-panel-heading text-lg font-extrabold tracking-normal">
-                    {usePhone ? (otpSent ? "Enter your verification code" : "Continue with your phone") : "Continue your learning"}
+              <section className={styles.controls} aria-labelledby="auth-panel-title">
+                <div className={styles.heading}>
+                  <h2 id="auth-panel-title" className="auth-panel-heading text-lg font-extrabold tracking-normal" aria-live="polite">
+                    {usePhone
+                      ? otpSent ? "Enter your verification code" : "Continue with your phone"
+                      : creatingAccount ? "Create account" : "Sign in"}
                   </h2>
                   <p className="auth-panel-subtitle mt-1.5 text-xs leading-5">
                     {usePhone
                       ? otpSent
                         ? `We sent a 6-digit code to ${formattedPhone}.`
                         : "We will text you a secure one-time code."
-                      : "Sign in with Google or a one-time phone code."}
+                      : creatingAccount
+                        ? "Verify with Google or your phone to set up your account."
+                        : "Sign in with Google or a one-time phone code."}
                   </p>
                 </div>
 
@@ -575,7 +583,17 @@ export default function LoginPage() {
 
                 <div id="recaptcha-container" />
 
-                <div className="auth-panel-trust mt-5 flex items-center justify-center gap-4 border-t pt-4 text-[10.5px] font-semibold">
+                {!usePhone ? (
+                  <p className={styles.switchPrompt}>
+                    {creatingAccount ? "Already have an account?" : "New to AgentifyAI?"}{" "}
+                    <button type="button" className={styles.switchAction} disabled={googleBusy}
+                      onClick={() => { setAuthError(""); setCreatingAccount((current) => !current); }}>
+                      {creatingAccount ? "Sign in" : "Create account"}
+                    </button>
+                  </p>
+                ) : null}
+
+                <div className="auth-panel-trust mt-3 flex flex-wrap items-center justify-start gap-x-4 gap-y-1.5 border-t pt-3 text-[10.5px] font-semibold">
                   <span className="inline-flex items-center gap-1.5">
                     <AppIcon name="check" className="h-3.5 w-3.5" />
                     Private progress
@@ -585,9 +603,26 @@ export default function LoginPage() {
                     Secure sign-in
                   </span>
                 </div>
+                {usePhone ? <span key={otpSent ? "code" : "phone"} className="auth-page-edge" aria-hidden="true" /> : null}
+              </section>
+            )}
+            {!granted && (
+              <>
+                <div className={styles.sheet} aria-hidden="true" />
+                <div className={styles.welcome}>
+                  <div key={creatingAccount ? "signup" : "signin"} className={styles.welcomeCopy}>
+                    <p className={cn(styles.welcomeTitle, displayFont.className)}>
+                      {creatingAccount ? <>Start your <em>learning journey.</em></> : <>Welcome <em>back.</em></>}
+                    </p>
+                    <p className={styles.welcomeDetail}>
+                      {creatingAccount
+                        ? "Set up your study profile to get a plan for your class."
+                        : "Pick up where you left off in your study workspace."}
+                    </p>
+                  </div>
+                </div>
               </>
             )}
-            {usePhone && !granted ? <span key={otpSent ? "code" : "phone"} className="auth-page-edge" aria-hidden="true" /> : null}
           </div>
 
           {!granted ? (
