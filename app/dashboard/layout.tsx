@@ -27,6 +27,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const authReady = !authLoading;
   const isLanding = pathname === "/dashboard" || pathname === "/dashboard/";
+  const isNotes = pathname.startsWith("/dashboard/study/notes/");
   const profilePending = loading && !accountProfile;
   const isAdminRoute = pathname === "/dashboard/admin" || pathname?.startsWith("/dashboard/internal");
   const displayName = profile?.name || user?.displayName || user?.email?.split("@")[0] || "Student";
@@ -131,7 +132,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!isLanding && loading) {
+  // A profile recheck should not unmount a reader for an already verified account.
+  if (!isLanding && loading && (!isNotes || profilePending)) {
     return (
       <main id="main-content" className="grid min-h-[100dvh] items-center bg-[var(--ds-bg-app)]">
         <LoadingState title="Connecting to your study profile…" />
@@ -169,11 +171,6 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
       ) : children}
-      {profilePending && (
-        <p role="status" className="ds-card-elevated pointer-events-none fixed bottom-16 left-1/2 z-20 w-max max-w-[90vw] -translate-x-1/2 rounded-full px-4 py-2 text-center text-xs">
-          Connecting to your study profile…
-        </p>
-      )}
     </AppShell>
   );
 }

@@ -39,6 +39,7 @@ test("the notes countdown preserves page controls until the study session expire
   const askAI = page.getByRole("link", { name: "Ask AI about this page" });
   const nextPage = page.getByRole("button", { name: "Next", exact: true });
   await expect(countdown).toContainText("remaining");
+  await expect(page).toHaveURL(restoredUrl => !restoredUrl.searchParams.has("startSession"));
   await expect(nextPage).toBeEnabled();
   const initialCountdown = await countdown.textContent();
   const askHref = await askAI.getAttribute("href");

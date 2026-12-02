@@ -43,21 +43,30 @@ test("profile failure explains the error and supports retry with the existing se
 test("the journey opens during a slow profile request and private pages wait for verification", async ({ page }) => {
   await installWorkspaceMocks(page);
   let requests = 0;
+  let releaseProfile!: () => void;
+  const pendingProfile = new Promise<void>(resolve => { releaseProfile = resolve; });
   await page.route(`${WORKSPACE_TEST_BACKEND}/profile/me`, async (route) => {
     if (route.request().method() === "OPTIONS") return route.fallback();
     requests += 1;
-    await new Promise((resolve) => setTimeout(resolve, 11000));
+    await pendingProfile;
     return route.fallback();
   });
-  await page.goto("/login");
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole("heading", { name: "Your Learning Journey" })).toBeVisible();
-  await expect(page.getByText("Connecting to your study profile…")).toBeVisible();
-  await page.getByRole("link", { name: "Analytics", exact: true }).click();
-  await expect(page).toHaveURL(/\/dashboard\/analytics$/);
-  await expect(page.getByText("Connecting to your study profile…")).toBeVisible();
-  await expect(page.getByText("Connecting to your study profile…")).toHaveCount(0, { timeout: 25_000 });
-  expect(requests).toBe(1);
+  const profileStatus = page.getByText("Connecting to your study profile…");
+  try {
+    await page.goto("/login");
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole("heading", { name: "Your Learning Journey" })).toBeVisible();
+    await expect.poll(() => requests).toBe(1);
+    await expect(profileStatus).toHaveCount(0);
+    await page.getByRole("link", { name: "Analytics", exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard\/analytics$/);
+    await expect(profileStatus).toBeVisible();
+    releaseProfile();
+    await expect(profileStatus).toHaveCount(0);
+    expect(requests).toBe(1);
+  } finally {
+    releaseProfile();
+  }
 });
 
 test("a new profile still needs onboarding after Firebase sign-in", async ({ page }) => {
@@ -99,6 +108,7 @@ test("a returning student opens the dashboard while the profile server is still 
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("heading", { name: "Your Learning Journey" })).toBeVisible();
     await expect.poll(() => requests).toBe(1);
+    await expect(page.getByText("Connecting to your study profile…")).toHaveCount(0);
   } finally {
     unblock();
   }

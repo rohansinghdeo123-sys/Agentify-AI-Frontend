@@ -776,7 +776,7 @@ export async function getChapterNotes(
   chapterSlug: string,
   topicId?: string,
   signal?: AbortSignal,
-  scope?: {classLevel?: string; subject?: string; contentVersion?: string; planned?: boolean; startSession?: boolean; studyTimezone?: string},
+  scope?: {classLevel?: string; subject?: string; contentVersion?: string; planned?: boolean; startSession?: boolean; studyTimezone?: string; timeoutMs?: number},
 ): Promise<ChapterNotes | null> {
   try {
     const url = new URL(`${apiBase(context.backendURL)}/notes/${encodeURIComponent(chapterSlug)}`);
@@ -794,7 +794,7 @@ export async function getChapterNotes(
       headers: context.headers,
       forceFresh: true,
       retries: 1,
-      timeoutMs: 10000,
+      timeoutMs: scope?.timeoutMs ?? 10000,
       signal,
     });
   } catch (error) {

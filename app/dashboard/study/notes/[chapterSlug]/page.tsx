@@ -1,7 +1,7 @@
 "use client";
 import { LegacyNotesContent } from "./LegacyNotes";
 import { useAuth } from "@/context/AuthContext";
-import { getChapterNotes, getStudyLabContext, recordStudyRouteHeartbeat, type ChapterNotes, type NotePage } from "@/features/study/api";
+import { getChapterNotes, getStudyLabContext, recordStudyRouteHeartbeat, StudyApiError, type ChapterNotes, type NotePage } from "@/features/study/api";
 import NotesChemistryText from "@/components/study/NotesChemistryText";
 import ThemedNotePoints from "@/components/study/ThemedNotePoints";
 import DailyNotes, { useDailyNotesActivity } from "@/components/study/DailyNotes";
@@ -15,7 +15,7 @@ import { NoteLearningText, notesSourceLabel, NotesSourceBadge, PatternInterrupt 
 import { notesCompletedPageIds, notesPageIndex } from "@/features/study/notesReaderState";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import styles from "../../home.module.css";
 
 export default function StudyNotesPage() {
@@ -37,6 +37,20 @@ function hasReadableNotes(notes: ChapterNotes | null): notes is ChapterNotes {
 
 function chapterName(slug: string) {
   return slug.replace(/^ncert_class_\d+_[a-z]+_chapter_\d+_/, "").split(/[_-]+/).map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(" ");
+}
+
+type NotesLoadError = { message: string; retryWhenOnline?: boolean };
+
+function notesLoadError(error: unknown): NotesLoadError {
+  if (error instanceof StudyApiError) {
+    if (error.status === 401) return { message: "Your sign-in could not be verified. Try again, or sign out and sign back in." };
+    if (error.status === 403) return { message: "Your account could not open these notes. Choose a topic from your study plan." };
+    if (error.code === "rate_limited") return { message: "The notes service is busy. Wait a moment and retry." };
+    if (error.code === "timeout" || error.status === 408) {
+      return { message: "The notes took longer than expected to load. Try again.", retryWhenOnline: true };
+    }
+  }
+  return { message: "Your notes could not be loaded. Check your connection and retry.", retryWhenOnline: true };
 }
 
 function NotesSessionTimer({deadline, onExpire}: {
@@ -75,15 +89,23 @@ function TopicNotesReader() {
   const params = useSearchParams();
   const topic = params.get("topic") || undefined;
   const requestedPage = params.get("page");
-  const requestScope = useRef({classLevel:params.get("classLevel") || undefined,subject:params.get("subject") || undefined,contentVersion:params.get("notesVersion") || undefined,planned:params.get("planned")==="1",startSession:params.get("startSession")==="1",studyTimezone:Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"});
+  const requestScope = useRef({
+    classLevel: params.get("classLevel") || undefined,
+    subject: params.get("subject") || undefined,
+    contentVersion: params.get("notesVersion") || undefined,
+    planned: params.get("planned") === "1",
+    startSession: params.get("startSession") === "1",
+    studyTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    timeoutMs: 20_000,
+  });
   const navigation = useRef({id:"",sequence:0});
-  const {userId, getAuthHeaders, loading: authBusy} = useAuth();
+  const { userId, getAuthHeaders, getIdToken } = useAuth();
   const [notes, setNotes] = useState<ChapterNotes | null>(null);
   const [showFull, setShowFull] = useState(Boolean(requestedPage || params.get("pageId") || params.get("notesVersion")));
   const [usedFull, setUsedFull] = useState(showFull);
   const [completedPages, setCompletedPages] = useState<string[]>([]);
   const [error, setError] = useState("");
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useState<NotesLoadError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null);
@@ -95,29 +117,66 @@ function TopicNotesReader() {
   const timeUp = deadline === expiredDeadline;
   useDailyNotesActivity(notes?.daily?.id, !loading && !timeUp && !finishOutcome);
   const finishInFlight = useRef(false);
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    setLoading(true);
+    setAttempt(value => value + 1);
+  }, []);
+
   useEffect(() => {
-    if (authBusy) return;
+    if (!loadError?.retryWhenOnline) return;
+    window.addEventListener("online", retryLoad, { once: true });
+    return () => window.removeEventListener("online", retryLoad);
+  }, [loadError, retryLoad]);
+
+  useEffect(() => {
     if (!userId) return;
-    let active = true;
-    const abort = new AbortController();
-    void getAuthHeaders().then((headers) => { if (!active) return null; setLoading(true);setLoadError(""); return getChapterNotes({headers},chapterSlug,topic,abort.signal,requestScope.current); }).then((data) => {
-      if (!active) return;
-      if (!hasReadableNotes(data)) {
-        setNotes(null);
-        setLoadError("We could not find readable notes for this selected topic. Retry to reconnect, or reopen the topic from Planning.");
-        return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const requestNotes = (headers: HeadersInit) =>
+      getChapterNotes({headers}, chapterSlug, topic, signal, requestScope.current);
+
+    void (async () => {
+      try {
+        const headers = new Headers(await getAuthHeaders());
+        if (signal.aborted) return;
+        let data: ChapterNotes | null;
+        try {
+          data = await requestNotes(headers);
+        } catch (error) {
+          if (signal.aborted || !(error instanceof StudyApiError) || error.status !== 401) throw error;
+          const token = await getIdToken(true);
+          if (signal.aborted) return;
+          if (!token) throw error;
+          headers.set("Authorization", `Bearer ${token}`);
+          data = await requestNotes(headers);
+        }
+        if (signal.aborted) return;
+        if (!hasReadableNotes(data)) {
+          setLoadError({message: "We could not find readable notes for this selected topic. Retry or reopen the topic from Planning."});
+          return;
+        }
+        setNotes(data);
+        setCompletedPages(notesCompletedPageIds(data));
+        if (requestScope.current.startSession && data.study_session) {
+          requestScope.current.startSession = false;
+          // Remove the one-time flag from the address without scheduling a router update.
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete("startSession");
+            History.prototype.replaceState.call(window.history, window.history.state, "", url);
+          } catch {
+            // The reader already holds the confirmed session for this topic.
+          }
+        }
+      } catch (error) {
+        if (!signal.aborted) setLoadError(notesLoadError(error));
+      } finally {
+        if (!signal.aborted) setLoading(false);
       }
-      setNotes(data);
-      setCompletedPages(notesCompletedPageIds(data));
-      if (requestScope.current.startSession && data.study_session) {
-        requestScope.current.startSession = false;
-        const url = new URL(window.location.href);
-        url.searchParams.delete("startSession");
-        window.history.replaceState(null, "", url);
-      }
-    }).catch(() => { if (active) {setNotes(null);setLoadError("Your notes could not be loaded. Check your connection and retry.");} }).finally(() => {if(active)setLoading(false);});
-    return () => {active=false;abort.abort();};
-  },[authBusy,userId,getAuthHeaders,chapterSlug,topic,attempt]);
+    })();
+    return () => controller.abort();
+  }, [userId, getAuthHeaders, getIdToken, chapterSlug, topic, attempt]);
   useEffect(()=>{
     if (!loading) {
       const scroller = document.getElementById("main-content");
@@ -129,6 +188,11 @@ function TopicNotesReader() {
   const current = pages[page];
   const daily = notes?.daily;
   const tracksCompletedPages = notes?.completed_page_ids !== undefined;
+  const readingQuery = () => {
+    const query = new URLSearchParams(params.toString());
+    if (!requestScope.current.startSession) query.delete("startSession");
+    return query;
+  };
   const saveReadingPosition = async (next: number, completed: string[], finishNotes = false) => {
     if (notes?.can_save_position === false) return;
     navigation.current.id ||= createConversationId();
@@ -173,7 +237,7 @@ function TopicNotesReader() {
   const navigate = async (next: number) => {
     const completed = tracksCompletedPages && next>page && current ? [...new Set([...completedPages,current.id])] : completedPages;
     setCompletedPages(completed);
-    const query = new URLSearchParams(params.toString()); query.set("page",String(next));
+    const query = readingQuery(); query.set("page",String(next));
     if (tracksCompletedPages && pages[next]) {
       query.set("pageId",pages[next].id);
       if (notes?.content_version) query.set("notesVersion",notes.content_version);
@@ -191,7 +255,7 @@ function TopicNotesReader() {
       let target = pages.findIndex(p => p.id === pageId);
       if (target < 0 && skillId) target = pages.findIndex(p => p.source_section_ids?.includes(skillId));
       if (target >= 0) {
-        const query = new URLSearchParams(params.toString());
+        const query = readingQuery();
         query.set("page", String(target));
         query.set("pageId", pages[target].id);
         if (notes?.content_version) query.set("notesVersion",notes.content_version);
@@ -226,19 +290,19 @@ function TopicNotesReader() {
   const continueHref = notes?.topic_id===notes?.active_unit_id && notes?.can_save_position!==false
     ? "/dashboard/study?planned=1&fromNotes=1"
     : `${studySessionHref(createConversationId(),studyScope,{fresh:true})}&entry=learn`;
-  if (authBusy || (userId && loading)) return <LoadingState title="Loading topic notes" detail="Opening your saved reading position." />;
+  if (userId && loading) return <LoadingState title="Loading topic notes" detail="Opening your saved reading position." />;
   if (!userId) return <p>Please sign in to read notes.</p>;
   if (loadError) return <div className={`${styles.notesContainer} ${noteStyles.reader}`}>
     <header className={styles.notesHeader}><Link href="/dashboard/planning/active">Return to Planning</Link><div><p>{chapterName(chapterSlug)}</p><h1>Notes could not open</h1></div></header>
-    <section className={noteStyles.card} role="alert"><h2>Let’s get your topic notes back</h2><p>{loadError}</p>
-      <div className={noteStyles.navigation} aria-label="Notes recovery"><button onClick={()=>{setLoading(true);setAttempt(value=>value+1);}}>Retry loading notes</button><Link href="/dashboard/planning/active">Choose a topic in Planning</Link></div>
+    <section className={noteStyles.card} role="alert"><h2>Let’s get your topic notes back</h2><p>{loadError.message}</p>
+      <div className={noteStyles.navigation} aria-label="Notes recovery"><button onClick={retryLoad}>Retry loading notes</button><Link href="/dashboard/planning/active">Choose a topic in Planning</Link></div>
     </section>
   </div>;
   if (notes?.resolution==="topic_choice") return <div className={`${styles.notesContainer} ${noteStyles.reader}`}>
     <header className={styles.notesHeader}><Link href="/dashboard/planning/active">Return to Planning</Link><div><p>{notes.chapter.name}</p><h1>Choose a learning topic</h1></div></header>
     <section className={noteStyles.card} aria-label="Available learning topics"><p>This section covers several learning topics. Choose one to open its notes.</p>
       <ul className={noteStyles.topicChoices}>{notes.topic_options?.map(option=>{
-        const query = new URLSearchParams(params.toString()); query.set("topic",option.id); query.delete("page");query.delete("pageId");query.delete("notesVersion");
+        const query = readingQuery(); query.set("topic",option.id); query.delete("page");query.delete("pageId");query.delete("notesVersion");
         return <li key={option.id}><Link prefetch={false} className={noteStyles.topicChoice} href={`?${query}`}><strong>{option.title}</strong><span>{option.estimated_minutes.min}–{option.estimated_minutes.max} min</span><span aria-hidden="true">→</span></Link></li>;
       })}</ul>
     </section>
@@ -247,7 +311,7 @@ function TopicNotesReader() {
     <header className={styles.notesHeader}><Link href="/dashboard/planning/active">Return to Planning</Link><div><p>{notes.chapter.name}</p><h1>{notes.topic_title || "Source review needed"}</h1></div></header>
     <section className={noteStyles.sourceReview} aria-label="Source review needed"><h2>This topic needs a source review</h2><p>Verified teaching content is not ready for this topic. Missing or conflicting source information needs review before the notes can be shown safely.</p>
       {notes.review_required?.length ? <ul>{notes.review_required.map((item,index)=><li key={index}><NoteLearningText text={item.reason} /></li>)}</ul> : null}
-      <div className={noteStyles.navigation}><button onClick={()=>{setLoading(true);setAttempt(value=>value+1);}}>Retry loading notes</button><Link href="/dashboard/planning/active">Choose a topic in Planning</Link></div>
+      <div className={noteStyles.navigation}><button onClick={retryLoad}>Retry loading notes</button><Link href="/dashboard/planning/active">Choose a topic in Planning</Link></div>
     </section>
   </div>;
   if (notes && !notes.pages?.length) return <LegacyNotesContent notes={notes} topicId={topic} />;

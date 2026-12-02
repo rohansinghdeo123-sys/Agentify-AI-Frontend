@@ -6,6 +6,97 @@ import { installWorkspaceMocks, WORKSPACE_TEST_BACKEND } from "./helpers/mockWor
 const headers = {"access-control-allow-origin":"*","access-control-allow-headers":"Authorization, Content-Type"};
 const url = `/dashboard/study/notes/${opening.chapter.slug}?topic=${opening.topic_id}`;
 
+test("loaded notes stay open if the browser blocks the session URL update", async ({ page }) => {
+  await installWorkspaceMocks(page);
+  await page.addInitScript(() => {
+    const replaceState = History.prototype.replaceState;
+    History.prototype.replaceState = function (state, title, url) {
+      if (url && new URL(location.href).searchParams.has("startSession") &&
+          !new URL(url, location.href).searchParams.has("startSession")) {
+        document.documentElement.dataset.notesHistoryBlocked = "true";
+        throw new DOMException("The browser blocked the history update.", "SecurityError");
+      }
+      return replaceState.call(this, state, title, url);
+    };
+  });
+  let requests = 0;
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    requests++;
+    expect(new URL(route.request().url()).searchParams.get("start_session")).toBe("true");
+    return route.fulfill({ headers, json: {
+      ...opening,
+      study_session: { ends_at: new Date(Date.now() + 120_000).toISOString(), remaining_seconds: 120 },
+    } });
+  });
+  await page.goto(`${url}&planned=1&startSession=1`);
+  await expect(page.locator("article h2")).toHaveText(opening.pages[0].title);
+  await expect(page.locator("html")).toHaveAttribute("data-notes-history-blocked", "true");
+  await expect(page.getByRole("timer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry loading notes" })).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
+test("a slow Notes response can finish without a duplicate request", async ({ page }) => {
+  await installWorkspaceMocks(page);
+  await page.clock.install();
+  let releaseNotes!: () => void;
+  const pendingNotes = new Promise<void>(resolve => { releaseNotes = resolve; });
+  let requests = 0;
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, async route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    requests++;
+    await pendingNotes;
+    return route.fulfill({ headers, json: opening });
+  });
+
+  try {
+    await page.goto(url);
+    await expect.poll(() => requests).toBe(1);
+    await page.clock.fastForward(12_000);
+    releaseNotes();
+    await expect(page.locator("article h2")).toHaveText(opening.pages[0].title);
+    expect(requests).toBe(1);
+  } finally {
+    releaseNotes();
+  }
+});
+
+test("Notes refreshes a rejected token once and reopens the requested topic", async ({ page }) => {
+  await installWorkspaceMocks(page);
+  let requests = 0;
+  let refreshes = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).hostname === "securetoken.googleapis.com") refreshes++;
+  });
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    expect(new URL(route.request().url()).searchParams.get("topic_id")).toBe(opening.topic_id);
+    if (++requests === 1) return route.fulfill({ headers, status: 401, json: { detail: "Expired token" } });
+    return route.fulfill({ headers, json: opening });
+  });
+  await page.goto(url);
+  await expect(page.locator("article h2")).toHaveText(opening.pages[0].title);
+  await expect(page.getByRole("button", { name: "Retry loading notes" })).toHaveCount(0);
+  expect(requests).toBe(2);
+  expect(refreshes).toBe(1);
+});
+
+test("Notes retries the same topic when the browser reconnects", async ({ page }) => {
+  await installWorkspaceMocks(page);
+  let connected = false;
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    return connected ? route.fulfill({ headers, json: opening }) : route.abort("internetdisconnected");
+  });
+  await page.goto(url);
+  await expect(page.getByRole("button", { name: "Retry loading notes" })).toBeVisible();
+  connected = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator("article h2")).toHaveText(opening.pages[0].title);
+  await expect(page.getByRole("button", { name: "Retry loading notes" })).toHaveCount(0);
+});
+
 for (const failure of ["404", "null", "empty", "blank page", "503"] as const) {
   test(`notes recover from ${failure} without a misleading blank reader`, async ({page})=>{
     await installWorkspaceMocks(page);
