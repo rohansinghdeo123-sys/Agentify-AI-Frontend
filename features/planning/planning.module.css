@@ -944,21 +944,19 @@
 }
 
 .portfolioChapter strong {
-  overflow: hidden;
   color: var(--plan-ink);
   font-size: 0.84rem;
   font-weight: 780;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .portfolioChapter small {
-  overflow: hidden;
   color: var(--plan-muted);
   font-size: 0.75rem;
-  text-overflow: ellipsis;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
   text-transform: capitalize;
-  white-space: nowrap;
 }
 
 .portfolioChapter em {
@@ -1078,6 +1076,7 @@
 .unitMetadata > span,
 .orderBadge {
   display: inline-flex;
+  min-width: 0;
   min-height: 1.85rem;
   padding: 0.3rem 0.52rem;
   align-items: center;
@@ -1089,6 +1088,7 @@
   font-size: 0.8rem;
   font-weight: 760;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .nextStepMetadata svg,
@@ -1096,6 +1096,7 @@
 .orderBadge svg {
   width: 0.85rem;
   height: 0.85rem;
+  flex: none;
 }
 
 .importanceBadge[data-importance="very_high"] {
@@ -1311,10 +1312,16 @@
   font-size: 0.875rem;
 }
 
+.routeItemHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.45rem;
+}
+
 .routeRole {
   display: inline-flex;
   min-height: 1.45rem;
-  margin-bottom: 0.2rem;
   padding: 0.18rem 0.42rem;
   align-items: center;
   border: 1px solid color-mix(in srgb, var(--plan-teal) 38%, var(--plan-line));
@@ -1454,7 +1461,7 @@
   display: grid;
   width: 100%;
   min-height: 5.5rem;
-  grid-template-columns: 2.25rem minmax(11rem, 0.9fr) minmax(20rem, 1.4fr) auto;
+  grid-template-columns: 2.25rem minmax(0, 0.9fr) minmax(0, 1.4fr) auto;
   gap: 0.75rem;
   padding: 0.85rem;
   align-items: center;
@@ -1765,6 +1772,13 @@
   to { transform: rotate(360deg); }
 }
 
+@media (max-width: 64rem) {
+  .todayRoute .compactHeading { flex-wrap: wrap; gap: 0.45rem; }
+  .todayRoute .compactHeading > span { white-space: normal; }
+  .todayRoute > ol > li { grid-template-columns: 2rem minmax(0, 1fr); }
+  .todayRoute small { grid-column: 2; white-space: normal; }
+}
+
 @media (max-width: 48rem) {
   .shell {
     padding: max(4.6rem, calc(env(safe-area-inset-top) + 4rem)) 0.8rem 1.25rem;
@@ -1896,7 +1910,10 @@
 
   .unitMetadata {
     grid-column: 2 / -1;
+    grid-row: 2;
   }
+
+  .unitToggle { grid-area: 1 / 3; }
 
   .detailGrid {
     grid-template-columns: 1fr;
@@ -1957,15 +1974,6 @@
 
   .compactHeading > span,
   .compactHeading > strong {
-    white-space: normal;
-  }
-
-  .todayRoute > ol > li {
-    grid-template-columns: 2rem minmax(0, 1fr);
-  }
-
-  .todayRoute small {
-    grid-column: 2;
     white-space: normal;
   }
 

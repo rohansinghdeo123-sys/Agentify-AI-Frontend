@@ -66,7 +66,7 @@ export function WrittenFeedbackView({ feedback }: { feedback: WrittenFeedback })
                   <div key={key}>
                     <span>{formatLabel(key)}</span>
                     <strong>{Math.round(percent)}%</strong>
-                    <i><b style={{ width: `${percent}%` }} /></i>
+                    <i aria-hidden="true"><b style={{ width: `${percent}%` }} /></i>
                   </div>
                 );
               })}

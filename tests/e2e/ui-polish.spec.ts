@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { installWorkspaceMocks, WORKSPACE_TEST_BACKEND, WORKSPACE_TEST_USER_ID } from "./helpers/mockWorkspace";
+
+const wcagTags = ["wcag2a", "wcag2aa", "wcag21aa"];
+test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
 for (const theme of ["light", "dark"] as const) {
   test(`login phone form stays readable and keyboard accessible in ${theme}`, async ({ page }, testInfo) => {
@@ -18,9 +22,98 @@ for (const theme of ["light", "dark"] as const) {
     await expect(phone).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByText("Enter your mobile number with the country code", { exact: false })).toBeVisible();
     await phone.focus();
-    const violations = (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations;
+    const violations = (await new AxeBuilder({ page }).withTags(wcagTags).analyze()).violations;
     expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath(`login-${theme}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Continue with phone" })).toBeFocused();
+  });
+
+  test(`onboarding moves focus and keeps fields readable in ${theme}`, async ({ page, isMobile }) => {
+    await installWorkspaceMocks(page, theme);
+    if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+    let profile = {
+      user_id: WORKSPACE_TEST_USER_ID,
+      email: "learner@example.test",
+      display_name: "Aarav Sharma",
+      class_level: "",
+      onboarding_completed: false,
+      created_at: "2026-09-08T09:00:00.000Z",
+      updated_at: "2026-09-08T09:00:00.000Z",
+    };
+    await page.route(`${WORKSPACE_TEST_BACKEND}/profile/me`, async (route) => {
+      const method = route.request().method();
+      if (method === "OPTIONS") return route.fallback();
+      if (method === "PATCH") profile = { ...profile, ...route.request().postDataJSON() };
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: profile });
+    });
+    await page.goto("/onboarding");
+    const create = page.getByRole("button", { name: "Create account" });
+    await expect(create).toHaveAttribute("aria-disabled", "true");
+    await page.getByRole("checkbox", { name: /I agree to AgentifyAI/ }).check();
+    await page.getByRole("checkbox", { name: /I consent to collection/ }).check();
+    await create.click();
+    await expect(page.getByRole("heading", { name: /What's your name\?/ })).toBeFocused();
+    const name = page.getByRole("textbox", { name: "Your name" });
+    const background = await name.evaluate((input) => getComputedStyle(input).backgroundColor);
+    await page.keyboard.press("Tab");
+    await expect(name).toBeFocused();
+    await expect(name).toHaveCSS("background-color", background);
+    await name.fill("Sam Sharma");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /Which class/ })).toBeFocused();
+    const select = page.getByRole("combobox", { name: "Select your class" });
+    await page.keyboard.press("Tab");
+    await expect(select).toBeFocused();
+    await select.selectOption("Class 11");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    const violations = (await new AxeBuilder({ page }).withTags(wcagTags).analyze()).violations;
+    expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    expect(profile).toMatchObject({ display_name: "Sam Sharma", class_level: "Class 11", onboarding_completed: true });
+  });
+
+  test(`Terms and Privacy stay readable and navigable in ${theme}`, async ({ page, isMobile }) => {
+    await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);
+    if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/terms#acceptable-use");
+    await expect(page.getByRole("heading", { name: "Acceptable use", exact: true })).toBeVisible();
+    for (const title of ["Terms of Service", "Privacy Policy"]) {
+      await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      const violations = (await new AxeBuilder({ page }).withTags(wcagTags).analyze()).violations;
+      expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+      if (title === "Terms of Service") {
+        const privacyLink = page.getByRole("link", { name: "Privacy Policy", exact: true });
+        await privacyLink.focus();
+        await page.keyboard.press("Enter");
+      }
+    }
+    await page.getByRole("button", { name: "Dark theme" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme === "light" ? "dark" : "light");
   });
 }
+
+test("the account panel fits short screens and restores keyboard focus on close", async ({ page }) => {
+  await installWorkspaceMocks(page, "dark");
+  await page.setViewportSize({ width: 360, height: 300 });
+  await page.goto("/dashboard/planning");
+  const account = page.locator("summary[aria-label^='Open account menu']");
+  await account.focus();
+  await page.keyboard.press("Enter");
+  const motion = page.getByRole("switch", { name: "Reduce motion" });
+  await expect(motion).toBeVisible();
+  await expect(page.locator(".market-user-service-row").getByRole("status")).toHaveText("Ready");
+  await motion.click();
+  await expect(motion).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced");
+  const panel = await page.locator(".market-user-popover").boundingBox();
+  expect(panel).not.toBeNull();
+  expect(panel!.y + panel!.height).toBeLessThanOrEqual(300);
+  await page.keyboard.press("Escape");
+  await expect(motion).toBeHidden();
+  await expect(account).toBeFocused();
+  await expect(page.locator(".market-user-service-row").getByRole("status", { includeHidden: true })).toHaveCount(0);
+});

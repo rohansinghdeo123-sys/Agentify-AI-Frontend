@@ -8,7 +8,6 @@ export default function AppLoading() {
           <ChatThinkingLogo state="thinking" size={36} label="AgentifyAI is loading" />
           <div>
             <p className="text-sm font-semibold">Preparing your workspace</p>
-            <p className="mt-1 text-xs text-[var(--ds-text-muted)]">This should only take a moment.</p>
           </div>
         </div>
         <div className="mt-6 space-y-2" aria-hidden="true">

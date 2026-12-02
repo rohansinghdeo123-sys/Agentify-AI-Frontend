@@ -8,11 +8,11 @@ export function RunHistory({ runs, selected, onSelect, onMore, more, loading }: 
   runs: Run[]; selected: string | null; onSelect: (id: string) => void; onMore: () => void; more: boolean; loading: boolean;
 }) {
   return <>
-    <div className={styles.history}>{runs.map(run => (
-      <button key={run.id} type="button" aria-pressed={selected === run.id} onClick={() => onSelect(run.id)}>
+    {runs.length > 0 && <ul className={styles.history}>{runs.map(run => (
+      <li key={run.id}><button type="button" aria-pressed={selected === run.id} onClick={() => onSelect(run.id)}>
         <strong>{run.topic}</strong><br /><small className={styles.muted}>{title(run.kind)} · {time(run.created_at)}</small>
-      </button>
-    ))}</div>
+      </button></li>
+    ))}</ul>}
     {runs.length === 0 && <p className={styles.empty}>No saved work in this view yet.</p>}
     {more && <button type="button" className={styles.button} onClick={onMore} disabled={loading}>{loading ? "Loading…" : "Load older work"}</button>}
   </>;

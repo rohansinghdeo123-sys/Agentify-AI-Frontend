@@ -61,6 +61,7 @@
 }
 
 .breadcrumbs {
+  flex-wrap: wrap;
   gap: 0.55rem;
   color: var(--color-text-tertiary, #64748b);
   font-size: 0.78rem;
@@ -742,7 +743,7 @@
   cursor: pointer;
 }
 
-.filterGroup button[data-selected="true"] {
+.filterGroup button[aria-pressed="true"] {
   background: var(--color-surface-2, #fff);
   color: var(--color-text-primary, #0f172a);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
@@ -774,12 +775,12 @@
   height: 2.4rem;
   border-radius: 0.8rem;
   background: rgba(183, 121, 31, 0.1);
-  color: #b7791f;
+  color: var(--ds-accent-gold-strong);
 }
 
 .attemptStatus[data-evaluated="true"] {
   background: rgba(15, 143, 130, 0.1);
-  color: #0f8f82;
+  color: var(--exam-functional-teal-ink);
 }
 
 .attemptCopy {
@@ -800,7 +801,7 @@
   margin: 0.48rem 0 0;
   overflow: hidden;
   color: var(--color-text-primary, #0f172a);
-  font-size: 0.87rem;
+  font-size: 0.95rem;
   font-weight: 680;
   line-height: 1.4;
   -webkit-box-orient: vertical;
@@ -876,7 +877,7 @@
   height: 2rem;
   border-radius: 0.7rem;
   background: rgba(15, 143, 130, 0.1);
-  color: #0f766e;
+  color: var(--exam-functional-teal-ink);
   font-size: 0.65rem;
   font-weight: 800;
 }
@@ -894,8 +895,8 @@
 .topicList p {
   margin-top: 0.35rem;
   color: var(--color-text-secondary, #475569);
-  font-size: 0.75rem;
-  line-height: 1.45;
+  font-size: 0.875rem;
+  line-height: 1.55;
 }
 
 .topicList small {
@@ -943,7 +944,7 @@
 .signalGrid p {
   margin: 0.5rem 0 0;
   color: var(--color-text-secondary, #475569);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 

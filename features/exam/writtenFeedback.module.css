@@ -3,6 +3,7 @@
   grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr);
   gap: clamp(1rem, 2vw, 1.5rem);
   align-items: start;
+  overflow-wrap: anywhere;
 }
 
 .scoreCard,
@@ -42,6 +43,7 @@
   font-size: clamp(2.2rem, 5vw, 3.65rem);
   line-height: 1;
   letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
 }
 
 .scoreCard > strong span {
@@ -107,6 +109,7 @@
   margin: 0.65rem 0 0;
   color: var(--color-text-secondary, #475569);
   line-height: 1.7;
+  white-space: pre-wrap;
 }
 
 .pointGrid {

@@ -42,11 +42,12 @@ export default function StudyHistoryPage() {
   const [renameTarget, setRenameTarget] = useState<StudyConversation | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StudyConversation | null>(null);
   const [notice, setNotice] = useState("");
+  const query = search.trim().toLowerCase();
 
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
     return conversations.filter((conversation) => {
       if (Boolean(conversation.archived) !== showArchived) return false;
+      if (!query) return true;
       const searchable = [
         conversation.title,
         conversation.chapter,
@@ -54,9 +55,13 @@ export default function StudyHistoryPage() {
         conversation.scope?.chapterLabel,
         conversation.scope?.topicLabel,
       ].filter(Boolean).join(" ").toLowerCase();
-      return !query || searchable.includes(query);
+      return searchable.includes(query);
     });
-  }, [conversations, search, showArchived]);
+  }, [conversations, query, showArchived]);
+
+  const historyNotice = notice || (syncState === "offline"
+    ? "Study history could not sync. Conversations saved on this device are still available."
+    : "");
 
   const syncPatch = async (
     conversation: StudyConversation,
@@ -126,7 +131,7 @@ export default function StudyHistoryPage() {
             <label className={styles.search}>
               <AppIcon name="search" />
               <span className="sr-only">Search study conversations</span>
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" />
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" />
             </label>
             <button type="button" onClick={() => setShowArchived((current) => !current)}>
               <AppIcon name={showArchived ? "arrowRight" : "history"} />
@@ -135,11 +140,11 @@ export default function StudyHistoryPage() {
           </div>
         </div>
 
-        {notice ? (
+        {historyNotice ? (
           <div className={styles.notice} role="status">
             <AppIcon name="clock" />
-            <span>{notice}</span>
-            <button type="button" onClick={reload}>Retry sync</button>
+            <span>{historyNotice}</span>
+            <button type="button" onClick={() => { setNotice(""); reload(); }}>Retry sync</button>
           </div>
         ) : null}
 
@@ -159,11 +164,11 @@ export default function StudyHistoryPage() {
                         ? `${conversation.scope.chapterLabel} / ${conversation.scope.topicLabel}`
                         : "Open tutor"}
                     </span>
-                    <span className={styles.meta}>{conversation.messages.length} messages · {readableDate(conversation.updatedAt)}</span>
+                    <span className={styles.meta}>{conversation.messages.length} {conversation.messages.length === 1 ? "message" : "messages"} · {readableDate(conversation.updatedAt)}</span>
                   </span>
                   <span className={styles.continue}>Continue <AppIcon name="arrowRight" /></span>
                 </Link>
-                <div className={styles.rowActions} aria-label={`Manage ${conversation.title}`}>
+                <div role="group" className={styles.rowActions} aria-label={`Manage ${conversation.title}`}>
                   <button type="button" onClick={() => void syncPatch(conversation, { pinned: !conversation.pinned })} aria-label={conversation.pinned ? `Unpin ${conversation.title}` : `Pin ${conversation.title}`}>
                     <AppIcon name="spark" />
                   </button>
@@ -180,12 +185,17 @@ export default function StudyHistoryPage() {
               </article>
             ))}
           </div>
+        ) : syncState === "loading" ? (
+          <div className={styles.empty}>
+            <span><AppIcon name="history" /></span>
+            <p>Loading study conversations…</p>
+          </div>
         ) : (
           <div className={styles.empty}>
-            <span><AppIcon name={search ? "search" : "history"} /></span>
-            <h3>{search ? "No matching conversations" : showArchived ? "No archived conversations" : "Your conversation library is ready"}</h3>
-            <p>{search ? "Try a different word or topic." : "Start a focused Study Lab session and it will appear here automatically."}</p>
-            {!search && !showArchived ? <Link href="/dashboard/study">Start studying <AppIcon name="arrowRight" /></Link> : null}
+            <span><AppIcon name={query ? "search" : "history"} /></span>
+            <h3>{query ? "No matching conversations" : showArchived ? "No archived conversations" : "Your conversation library is ready"}</h3>
+            <p>{query ? "Try a different word or topic." : showArchived ? "Conversations you archive will appear here." : "Start a focused Study Lab session and it will appear here automatically."}</p>
+            {!query && !showArchived ? <Link href="/dashboard/study">Start studying <AppIcon name="arrowRight" /></Link> : null}
           </div>
         )}
       </section>

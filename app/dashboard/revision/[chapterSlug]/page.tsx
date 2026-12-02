@@ -135,10 +135,10 @@ export default function RevisionSessionPage() {
       if (controller.signal.aborted || activeScopeRef.current !== requestedKey) return;
       setError(revisionErrorMessage(requestError));
     } finally {
-      if (activeScopeRef.current === requestedKey) setLoadingLesson(false);
       if (requestAbortRef.current === controller) {
         requestAbortRef.current = null;
         requestInFlightRef.current = false;
+        if (activeScopeRef.current === requestedKey) setLoadingLesson(false);
       }
     }
   }, [authLoading, catalogPending, getAuthHeaders, selectedChapter, selectedTopic, userId]);
@@ -154,6 +154,7 @@ export default function RevisionSessionPage() {
     requestAbortRef.current?.abort();
     requestAbortRef.current = null;
     requestInFlightRef.current = false;
+    setLoadingLesson(false);
     setError("");
     setCheckStage("write");
 

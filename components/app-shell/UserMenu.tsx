@@ -32,6 +32,7 @@ export default function UserMenu({
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [open, setOpen] = useState(false);
 
   const toggleMotion = () => {
     const reduced = !reduceMotion;
@@ -85,7 +86,9 @@ export default function UserMenu({
       className="market-user-menu"
       data-compact={compact ? "true" : "false"}
       onToggle={(event) => {
-        if (event.currentTarget.open) setReduceMotion(document.documentElement.dataset.motion === "reduced");
+        const nextOpen = event.currentTarget.open;
+        setOpen(nextOpen);
+        if (nextOpen) setReduceMotion(document.documentElement.dataset.motion === "reduced");
       }}
     >
       <summary aria-label={`Open account menu for ${displayName}`}>
@@ -108,7 +111,7 @@ export default function UserMenu({
 
         <div className="market-user-service-row">
           <span>Learning services</span>
-          <BackendStatus />
+          {open ? <BackendStatus /> : null}
         </div>
 
         <button type="button" role="switch" aria-checked={reduceMotion}

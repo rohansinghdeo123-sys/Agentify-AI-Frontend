@@ -56,11 +56,10 @@ export default function BackendStatus() {
     <div
       className={`backend-status ${state === "ready" ? "is-ready" : "is-checking"}`}
       title={label}
-      aria-label={label}
-      aria-live="polite"
+      role="status"
     >
-      <span />
-      <span className={state === "ready" ? "sr-only xl:not-sr-only" : "hidden xl:inline"}>
+      <span aria-hidden="true" />
+      <span>
         {state === "ready" ? "Ready" : "Connecting"}
       </span>
     </div>

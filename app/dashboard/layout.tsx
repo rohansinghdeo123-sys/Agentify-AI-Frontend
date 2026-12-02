@@ -1,6 +1,7 @@
 "use client";
 
 import { AppShell } from "@/components/app-shell";
+import { LoadingState } from "@/components/ui/Polished";
 import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -65,11 +66,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     return (
       <main
         id="main-content"
-        className="flex min-h-[100dvh] items-center justify-center bg-[var(--ds-bg-app)] px-5 text-sm text-[var(--ds-accent-teal)]"
+        className="grid min-h-[100dvh] items-center bg-[var(--ds-bg-app)]"
       >
-        <div className="ds-card-elevated rounded-3xl px-5 py-4 backdrop-blur-2xl" role="status">
-          Preparing AgentifyAI...
-        </div>
+        <LoadingState title="Preparing AgentifyAI…" />
       </main>
     );
   }
@@ -134,8 +133,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
   if (!isLanding && loading) {
     return (
-      <main id="main-content" className="flex min-h-[100dvh] items-center justify-center bg-[var(--ds-bg-app)] px-5 text-sm">
-        <p className="ds-card-elevated rounded-3xl px-5 py-4" role="status">Connecting to your study profile…</p>
+      <main id="main-content" className="grid min-h-[100dvh] items-center bg-[var(--ds-bg-app)]">
+        <LoadingState title="Connecting to your study profile…" />
       </main>
     );
   }

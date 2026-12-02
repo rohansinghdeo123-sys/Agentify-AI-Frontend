@@ -48,14 +48,21 @@
   padding: 0.55rem 0.75rem;
 }
 
+.search:focus-within {
+  border-color: var(--study-screen-accent);
+  box-shadow: var(--ds-shadow-focus);
+}
+
 .search svg,
-.toolbarActions > button svg { width: 0.95rem; height: 0.95rem; color: var(--study-screen-accent, #0f766e); }
-.search input { min-width: 0; flex: 1; border: 0; background: transparent; background-color: transparent !important; color: var(--dashboard-text, #132238) !important; font-size: 0.76rem; outline: 0; box-shadow: none !important; }
-.toolbarActions > button { padding: 0.55rem 0.75rem; color: var(--dashboard-muted, #64748b); font-size: 0.72rem; font-weight: 750; }
+.toolbarActions > button svg { width: 0.95rem; height: 0.95rem; flex: none; color: var(--study-screen-accent, #0f766e); }
+.search input { min-width: 0; flex: 1; border: 0; background: transparent; background-color: transparent !important; color: var(--dashboard-text, #132238) !important; font-size: 1rem; outline: 0; box-shadow: none !important; }
+.search input::placeholder { color: var(--dashboard-muted, #64748b); }
+.toolbarActions > button { padding: 0.55rem 0.75rem; color: var(--dashboard-muted, #64748b); font-size: 0.85rem; font-weight: 750; }
 
 .notice {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.55rem;
   margin: 1rem 1rem 0;
   border: 1px solid rgba(197, 139, 43, 0.24);
@@ -63,12 +70,12 @@
   background: rgba(245, 158, 11, 0.07);
   padding: 0.7rem 0.8rem;
   color: var(--dashboard-muted, #64748b);
-  font-size: 0.72rem;
+  font-size: 0.83rem;
 }
 
-.notice svg { width: 0.95rem; color: var(--study-screen-gold, #b7791f); }
-.notice span { flex: 1; }
-.notice button { color: var(--study-screen-accent, #0f766e); font-weight: 800; }
+.notice svg { width: 0.95rem; flex: none; color: var(--study-screen-gold, #b7791f); }
+.notice span { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.notice button { min-height: 2.75rem; padding-inline: 0.6rem; border-radius: 0.6rem; color: var(--study-screen-accent, #0f766e); font-weight: 800; }
 
 .list { display: grid; padding: 0.65rem; }
 
@@ -89,7 +96,7 @@
   gap: 0.85rem;
   border-radius: 1rem;
   padding: 0.8rem;
-  transition: background 160ms ease;
+  transition: background-color var(--ds-duration-fast) var(--ds-ease-standard);
 }
 
 .rowMain:hover { background: var(--dashboard-surface-soft, rgba(255, 255, 255, 0.58)); }
@@ -107,19 +114,28 @@
 
 .icon svg { width: 1rem; height: 1rem; }
 .rowCopy { display: grid; min-width: 0; gap: 0.2rem; }
-.titleLine { display: flex; min-width: 0; align-items: center; gap: 0.5rem; }
-.titleLine strong { overflow: hidden; font-size: 0.86rem; text-overflow: ellipsis; white-space: nowrap; }
-.titleLine small { border-radius: 999px; background: color-mix(in srgb, var(--study-screen-accent, #0f766e) 9%, transparent); padding: 0.2rem 0.4rem; color: var(--study-screen-accent, #0f766e); font-size: 0.58rem; font-weight: 800; }
-.scopeLine { overflow: hidden; color: var(--dashboard-muted, #64748b); font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
-.meta { color: var(--dashboard-faint, #94a3b8); font-size: 0.64rem; }
-.continue { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--study-screen-accent, #0f766e); font-size: 0.7rem; font-weight: 800; white-space: nowrap; }
+.titleLine { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.titleLine strong { min-width: 0; font-size: 0.94rem; line-height: 1.35; overflow-wrap: anywhere; }
+.titleLine small { border-radius: 999px; background: color-mix(in srgb, var(--study-screen-accent, #0f766e) 9%, transparent); padding: 0.2rem 0.4rem; color: var(--study-screen-accent, #0f766e); font-size: 0.72rem; font-weight: 800; }
+.scopeLine { color: var(--dashboard-muted, #64748b); font-size: 0.82rem; overflow-wrap: anywhere; }
+.meta { color: var(--dashboard-muted, #64748b); font-size: 0.76rem; }
+.continue { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--study-screen-accent, #0f766e); font-size: 0.8rem; font-weight: 800; white-space: nowrap; }
 .continue svg { width: 0.8rem; height: 0.8rem; }
 
 .rowActions { display: flex; gap: 0.25rem; padding-right: 0.65rem; }
-.rowActions button { display: inline-flex; width: 2.25rem; height: 2.25rem; align-items: center; justify-content: center; border-radius: 0.7rem; color: var(--dashboard-muted, #64748b); }
+.rowActions button { display: inline-flex; width: 2.75rem; height: 2.75rem; align-items: center; justify-content: center; border-radius: 0.7rem; color: var(--dashboard-muted, #64748b); }
 .rowActions button:hover { background: color-mix(in srgb, var(--study-screen-accent, #0f766e) 9%, transparent); color: var(--study-screen-accent, #0f766e); }
 .rowActions button svg { width: 0.9rem; height: 0.9rem; }
-.rowActions .deleteButton:hover { background: rgba(225, 29, 72, 0.08); color: #be123c; }
+.rowActions .deleteButton:hover { background: var(--ds-danger-soft); color: var(--ds-danger); }
+
+.toolbarActions > button:focus-visible,
+.notice button:focus-visible,
+.rowMain:focus-visible,
+.rowActions button:focus-visible,
+.empty a:focus-visible {
+  outline: 2px solid var(--study-screen-accent);
+  outline-offset: 2px;
+}
 
 .empty {
   display: grid;
@@ -134,7 +150,7 @@
 .empty > span { display: inline-flex; width: 3.3rem; height: 3.3rem; align-items: center; justify-content: center; border-radius: 1rem; background: color-mix(in srgb, var(--study-screen-accent, #0f766e) 10%, transparent); color: var(--study-screen-accent, #0f766e); }
 .empty > span svg { width: 1.25rem; height: 1.25rem; }
 .empty h3 { font-size: 1.1rem; font-weight: 720; }
-.empty p { max-width: 26rem; color: var(--dashboard-muted, #64748b); font-size: 0.78rem; line-height: 1.6; }
+.empty p { max-width: 26rem; color: var(--dashboard-muted, #64748b); font-size: 0.875rem; line-height: 1.6; }
 .empty a { display: inline-flex; min-height: 2.7rem; align-items: center; gap: 0.45rem; margin-top: 0.4rem; border-radius: 0.8rem; background: var(--study-screen-accent, #0f766e); padding: 0.6rem 0.85rem; color: var(--dashboard-canvas, #fff); font-size: 0.74rem; font-weight: 800; }
 .empty a svg { width: 0.85rem; height: 0.85rem; }
 

@@ -43,6 +43,7 @@ function Loading() {
 function Workspace({ getHeaders }: { getHeaders: ReturnType<typeof useAuth>["getAuthHeaders"] }) {
   const api = useMemo(() => createAgentHqClient(getHeaders), [getHeaders]);
   const [view, setView] = useState<View>("command");
+  const contentRef = useRef<HTMLDivElement>(null);
   const [days, setDays] = useState(1);
   const [otherDays, setOtherDays] = useState("7");
   const [period, setPeriod] = useState("1");
@@ -185,7 +186,7 @@ function Workspace({ getHeaders }: { getHeaders: ReturnType<typeof useAuth>["get
     setActiveRun(id);
     const saved = (searchResult?.runs || []).find(item => item.id === id) || runs.find(item => item.id === id);
     setRun(saved || null);
-    if (destination) setView(destination);
+    if (destination && destination !== view) changeView(destination);
     currentScope.current = {...currentScope.current, activeRun:id};
     void api.run(id).then(value => {
       if (currentScope.current.activeRun !== id) return;
@@ -200,9 +201,14 @@ function Workspace({ getHeaders }: { getHeaders: ReturnType<typeof useAuth>["get
     });
   }
 
+  function changeView(next: View, focus = "h1") {
+    setView(next);
+    window.requestAnimationFrame(() => contentRef.current?.querySelector<HTMLElement>(focus)?.focus());
+  }
+
   function openAgent(id?: string) {
     if (id) setSelectedAgent(id);
-    setView("organization");
+    changeView("organization");
   }
 
   function talk(agent: Agent) {
@@ -212,20 +218,19 @@ function Workspace({ getHeaders }: { getHeaders: ReturnType<typeof useAuth>["get
     setKind("direct");
     setPrompt("");
     setParticipants([agent.id]);
-    setView("collaboration");
-    window.requestAnimationFrame(() => document.getElementById("agent-hq-question")?.focus());
+    changeView("collaboration", "#agent-hq-question");
   }
 
   function openReport(agent: Agent) {
     setReportAgent(agent.id);
-    setView("reports");
+    changeView("reports");
   }
 
   function startStandup() {
     setKind("standup");
     setParticipants([]);
     setPrompt("Conduct today's AI team standup.");
-    setView("collaboration");
+    changeView("collaboration", "#agent-hq-question");
   }
 
   async function createRun(input: Omit<RunInput, "request_id">) {
@@ -362,10 +367,10 @@ function Workspace({ getHeaders }: { getHeaders: ReturnType<typeof useAuth>["get
       <aside className={styles.sidebar}>
         <p className={styles.brand}><ChatThinkingLogo state="idle" size={34} label="" />Agent HQ</p>
         <nav className={styles.nav} aria-label="Agent HQ sections">{VIEWS.map(item => <button key={item.id} type="button"
-          aria-current={view === item.id ? "page" : undefined} onClick={() => setView(item.id)}><AppIcon name={item.icon} />{item.title}</button>)}</nav>
+          aria-current={view === item.id ? "page" : undefined} onClick={() => changeView(item.id)}><AppIcon name={item.icon} />{item.title}</button>)}</nav>
         <Link className={styles.back} href="/dashboard/internal/admin/evidence"><AppIcon name="arrowRight" />Admin diagnostics</Link>
       </aside>
-      <div className={styles.content}>
+      <div ref={contentRef} className={styles.content}>
         <div className={styles.top}>
           <span className={styles.topTitle}>{selectedView.title}</span>
           <div className={styles.actions}>
@@ -386,7 +391,7 @@ function Workspace({ getHeaders }: { getHeaders: ReturnType<typeof useAuth>["get
         </div>
         {snapshotError && <p className={styles.notice} role="alert">{snapshotError}{snapshot ? ` · Showing the last verified snapshot from ${time(snapshot.generated_at)} IST.` : ""}</p>}
         {error && <p className={styles.notice} role="alert">{error}</p>}
-        {!snapshot && (snapshotError ? <h1 className="text-2xl font-semibold">Agent HQ is unavailable</h1> : <Loading />)}
+        {!snapshot && (snapshotError ? <h1 tabIndex={-1} className="text-2xl font-semibold">Agent HQ is unavailable</h1> : <Loading />)}
         {snapshot && <>
           {snapshot.days !== days && refreshing && <p className={styles.notice} role="status">Loading the selected reporting period…</p>}
           {view === "command" && <CommandCenter snapshot={snapshot} connected={connected} openOrganization={openAgent} openStandup={startStandup}

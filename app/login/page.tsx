@@ -215,6 +215,8 @@ export default function LoginPage() {
   const [googleBusy, setGoogleBusy] = useState(false);
   const otpInputRef = useRef<HTMLInputElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
+  const phoneChoiceRef = useRef<HTMLButtonElement>(null);
+  const restorePhoneChoice = useRef(false);
 
   const formattedPhone = useMemo(() => normalizePhoneNumber(phoneNumber), [phoneNumber]);
   const signInBlocked = Boolean(authSetupError);
@@ -253,6 +255,10 @@ export default function LoginPage() {
   useEffect(() => {
     if (otpSent) otpInputRef.current?.focus();
     else if (usePhone) phoneInputRef.current?.focus();
+    else if (restorePhoneChoice.current) {
+      restorePhoneChoice.current = false;
+      phoneChoiceRef.current?.focus();
+    }
   }, [otpSent, usePhone]);
 
   const handleGoogleLogin = async () => {
@@ -328,7 +334,10 @@ export default function LoginPage() {
     setOtp("");
     setResendIn(0);
     setAuthError("");
-    if (!otpSent) setUsePhone(false);
+    if (!otpSent) {
+      restorePhoneChoice.current = true;
+      setUsePhone(false);
+    }
   };
 
   return (
@@ -393,8 +402,8 @@ export default function LoginPage() {
                       <AppIcon name={item.icon} className="h-[1.05rem] w-[1.05rem]" />
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-[12px] font-bold">{item.title}</span>
-                      <span className="mt-0.5 block truncate text-[10.5px] font-medium">{item.detail}</span>
+                      <span className="block text-[13px] font-bold leading-snug">{item.title}</span>
+                      <span className="mt-0.5 block text-[12px] font-medium leading-snug">{item.detail}</span>
                     </span>
                   </li>
                 ))}
@@ -478,6 +487,7 @@ export default function LoginPage() {
 
                     <button
                       type="button"
+                      ref={phoneChoiceRef}
                       onClick={() => setUsePhone(true)}
                       disabled={googleBusy || signInBlocked}
                       className="auth-secondary flex min-h-[3.15rem] w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold"
@@ -537,8 +547,8 @@ export default function LoginPage() {
                       {!sendingOtp && !verifyingOtp ? <AppIcon name="arrowRight" className="h-4 w-4" /> : null}
                     </button>
 
-                    <div className="flex items-center justify-between">
-                      <button type="button" onClick={handleBack} disabled={sendingOtp || verifyingOtp} className="auth-ghost px-3 py-2 text-sm font-semibold">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2">
+                      <button type="button" onClick={handleBack} disabled={sendingOtp || verifyingOtp} className="auth-ghost min-h-11 px-3 py-2 text-sm font-semibold">
                         {otpSent ? "Change number" : "Back"}
                       </button>
                       {otpSent ? (
@@ -546,7 +556,7 @@ export default function LoginPage() {
                           type="button"
                           onClick={handleSendOtp}
                           disabled={resendIn > 0 || sendingOtp || verifyingOtp || signInBlocked}
-                          className="auth-ghost px-3 py-2 text-sm font-semibold"
+                          className="auth-ghost min-h-11 px-3 py-2 text-sm font-semibold"
                         >
                           {resendIn > 0 ? `Resend in ${resendIn}s` : sendingOtp ? "Sending..." : "Resend code"}
                         </button>

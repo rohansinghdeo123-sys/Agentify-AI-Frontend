@@ -7,6 +7,32 @@ test.beforeAll(async ({ request }) => {
   await request.get(`/dashboard/revision/${chapter}?topic=chemistry-foundations`);
 });
 
+test("Revision tools unlock after switching away from an in-flight build", async ({ page }) => {
+  await installWorkspaceMocks(page, "dark");
+  let releaseBuild!: () => void;
+  const heldBuild = new Promise<void>((resolve) => { releaseBuild = resolve; });
+  await page.route(`${WORKSPACE_TEST_BACKEND}/artifacts/generate`, async (route) => {
+    await heldBuild;
+    await route.fulfill({ json: { artifacts: [] } });
+  });
+
+  try {
+    await page.goto(`/dashboard/revision/${chapter}/tools?topic=chemistry-foundations`);
+    const topic = page.getByRole("combobox", { name: "Topic", exact: true });
+    const pendingBuild = page.waitForRequest(`${WORKSPACE_TEST_BACKEND}/artifacts/generate`);
+    await page.getByRole("button", { name: "Build tools", exact: true }).click();
+    await pendingBuild;
+    await expect(page.getByRole("button", { name: "Building tools" })).toBeDisabled();
+
+    await topic.selectOption({ label: "Properties of matter" });
+    await expect(page.getByRole("heading", { name: "Practise Properties of matter actively." })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Build tools", exact: true })).toBeEnabled();
+    await expect(page.getByText("Building your study tools")).toBeHidden();
+  } finally {
+    releaseBuild();
+  }
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`Revision keeps lessons and recall usable in ${theme}`, async ({ page }, testInfo) => {
     await installWorkspaceMocks(page, theme);

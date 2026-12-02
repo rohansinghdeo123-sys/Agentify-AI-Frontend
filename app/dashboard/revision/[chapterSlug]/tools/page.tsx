@@ -96,10 +96,10 @@ export default function RevisionToolsPage() {
       if (controller.signal.aborted || activeScopeRef.current !== requestedKey) return;
       setError(revisionErrorMessage(requestError));
     } finally {
-      if (activeScopeRef.current === requestedKey) setLoadingTools(false);
       if (requestAbortRef.current === controller) {
         requestAbortRef.current = null;
         requestInFlightRef.current = false;
+        if (activeScopeRef.current === requestedKey) setLoadingTools(false);
       }
     }
   }, [authLoading, catalogPending, getAuthHeaders, selectedChapter, selectedTopic, userId]);
@@ -115,6 +115,7 @@ export default function RevisionToolsPage() {
     requestAbortRef.current?.abort();
     requestAbortRef.current = null;
     requestInFlightRef.current = false;
+    setLoadingTools(false);
     setError("");
 
     if (catalogPending || !userId || !selectedChapter || !selectedTopic) {

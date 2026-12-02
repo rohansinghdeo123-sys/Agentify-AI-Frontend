@@ -199,7 +199,7 @@ export default function FounderAdminConsolePage() {
   const exportReport = () => overview && exportJson(`agentify-evidence-${Date.now()}.json`, { overview, content, activity });
 
   return (
-    <main id="main-content" className={cn(styles.console, "relative min-h-[100svh] overflow-x-hidden bg-[var(--agentify-page-bg)] text-[var(--agentify-primary-text)]")}>
+    <main id="main-content" className={cn(styles.console, "relative min-h-[100svh] overflow-x-clip bg-[var(--agentify-page-bg)] text-[var(--agentify-primary-text)]")}>
       <div className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(circle_at_8%_0%,var(--ds-accent-teal-soft),transparent_35%),radial-gradient(circle_at_92%_5%,var(--ds-accent-gold-soft),transparent_32%),var(--agentify-page-bg)]" />
       <div className="mx-auto w-full max-w-[1500px] px-4 pb-16 pt-4 sm:px-6 lg:px-10">
         <header className={cn(PANEL, "z-20 flex flex-col gap-4 px-5 py-4 xl:sticky xl:top-3 xl:flex-row xl:items-center xl:justify-between")}>

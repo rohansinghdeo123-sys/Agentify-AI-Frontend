@@ -79,11 +79,14 @@ export default function PaperDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const deleteDialogRef = useRef<HTMLElement>(null);
+  const keepPaperRef = useRef<HTMLButtonElement>(null);
   const deletingRef = useRef(false);
 
   useEffect(() => {
     deletingRef.current = deleting;
+    if (deleting) deleteDialogRef.current?.focus();
   }, [deleting]);
 
   const preservedQuery = useMemo(() => {
@@ -128,8 +131,9 @@ export default function PaperDetailPage() {
 
   useEffect(() => {
     if (!confirmDelete) return;
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const trigger = deleteButtonRef.current;
     const dialog = deleteDialogRef.current;
+    keepPaperRef.current?.focus();
     const handleDialogKeys = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !deletingRef.current) {
         event.preventDefault();
@@ -140,13 +144,18 @@ export default function PaperDetailPage() {
       const focusable = Array.from(
         dialog.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'),
       );
-      if (!focusable.length) return;
+      if (!focusable.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      const focusOutside = !dialog.contains(document.activeElement);
+      if (event.shiftKey && (document.activeElement === first || focusOutside)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (document.activeElement === last || focusOutside)) {
         event.preventDefault();
         first.focus();
       }
@@ -154,7 +163,7 @@ export default function PaperDetailPage() {
     window.addEventListener("keydown", handleDialogKeys);
     return () => {
       window.removeEventListener("keydown", handleDialogKeys);
-      previouslyFocused?.focus();
+      trigger?.focus({ preventScroll: true });
     };
   }, [confirmDelete]);
 
@@ -273,12 +282,12 @@ export default function PaperDetailPage() {
       backLabel="Paper library"
       actions={<Link href={probableHref} className={styles.headerLink}>Probable questions <AppIcon name="arrowRight" /></Link>}
     >
-      <div className={styles.detailPage}>
+      <div className={styles.detailPage} inert={confirmDelete}>
         {error ? <ExamStatusMessage tone="error">{error}</ExamStatusMessage> : null}
         {notice ? <ExamStatusMessage tone="success">{notice}</ExamStatusMessage> : null}
 
         {fetching && !paper ? (
-          <div className={styles.loadingBlock} aria-label="Loading paper"><span /><span /><span /></div>
+          <div className={styles.loadingBlock} role="status"><span /><span /><span /><p className={styles.srOnly}>Loading paper</p></div>
         ) : paper ? (
           <>
             <section className={styles.detailHero}>
@@ -301,7 +310,7 @@ export default function PaperDetailPage() {
                 <button className={styles.primaryButton} type="button" onClick={() => void analyzePaperPattern()} disabled={analyzingPattern || paper.parse_status !== "analyzed"}>
                   <AppIcon name="analytics" /> {analyzingPattern ? "Analyzing…" : "Build pattern"}
                 </button>
-                <button className={styles.textButton} type="button" onClick={() => setConfirmDelete(true)}>
+                <button ref={deleteButtonRef} className={styles.textButton} type="button" onClick={() => setConfirmDelete(true)}>
                   <AppIcon name="trash" /> Delete
                 </button>
               </div>
@@ -432,13 +441,13 @@ export default function PaperDetailPage() {
       </div>
 
       {confirmDelete && paper ? (
-        <div className={styles.modalBackdrop} role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setConfirmDelete(false); }}>
-          <section ref={deleteDialogRef} className={styles.confirmDialog} role="dialog" aria-modal="true" aria-labelledby="delete-paper-title" aria-describedby="delete-paper-description">
+        <div className={styles.modalBackdrop} role="presentation" onMouseDown={(event) => { if (!deleting && event.currentTarget === event.target) setConfirmDelete(false); }}>
+          <section ref={deleteDialogRef} className={styles.confirmDialog} role="dialog" tabIndex={-1} aria-modal="true" aria-busy={deleting} aria-labelledby="delete-paper-title" aria-describedby="delete-paper-description">
             <span><AppIcon name="trash" /></span>
             <h2 id="delete-paper-title">Delete this paper?</h2>
             <p id="delete-paper-description">“{paper.paper_title || paper.file_name}” and its extracted questions will be removed. Existing pattern intelligence may also change.</p>
             <div className={styles.confirmActions}>
-              <button className={styles.secondaryButton} type="button" onClick={() => setConfirmDelete(false)} disabled={deleting} autoFocus>Keep paper</button>
+              <button ref={keepPaperRef} className={styles.secondaryButton} type="button" onClick={() => setConfirmDelete(false)} disabled={deleting}>Keep paper</button>
               <button className={styles.dangerButton} type="button" onClick={() => void deletePaper()} disabled={deleting}>{deleting ? "Deleting…" : "Delete permanently"}</button>
             </div>
           </section>

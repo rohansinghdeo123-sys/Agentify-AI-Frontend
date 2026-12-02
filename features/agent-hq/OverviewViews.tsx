@@ -37,7 +37,7 @@ export function Portrait({ agent, small = false, motion }: {agent: Agent; small?
 }
 
 export function Heading({ children, detail }: { children: ReactNode; detail: string }) {
-  return <header className={styles.heading}><h1>{children}</h1><p>{detail}</p></header>;
+  return <header className={styles.heading}><h1 tabIndex={-1}>{children}</h1><p>{detail}</p></header>;
 }
 
 export function Roster({ agents, onSelect, selected, onTalk, onReport }: {
@@ -48,7 +48,7 @@ export function Roster({ agents, onSelect, selected, onTalk, onReport }: {
   return <div className={styles.roster}>{agents.map(agent => (
     <article className={styles.agentCard} key={agent.id}>
     <button className={styles.agent} type="button" onClick={() => onSelect(agent.id)} data-selected={selected === agent.id}
-      aria-label={`View ${agent.name}, ${agent.role}`}>
+      aria-label={`View ${agent.name}, ${agent.role}`} aria-pressed={selected === undefined ? undefined : selected === agent.id}>
       <Portrait agent={agent} />
       <span className={styles.agentText}>
         <strong>{agent.name}</strong><small>{agent.role}</small><Status value={agent.status} />
@@ -123,7 +123,7 @@ export function CommandCenter({ snapshot, connected, openOrganization, openStand
     <header className={styles.hero}>
       <div>
         <p className={styles.overline}>AgentifyAI Agent HQ</p>
-        <h1>Workforce Command Center</h1>
+        <h1 tabIndex={-1}>Workforce Command Center</h1>
         <p>Review agent activity, convene the team, and make decisions from recorded evidence.</p>
         <div className={`${styles.actions} mt-4`}><button type="button" className={`${styles.button} ${styles.primary}`} onClick={openStandup}><AppIcon name="study" /> Run a standup</button></div>
       </div>
@@ -201,7 +201,7 @@ export function Organization({ snapshot, selected, onSelect, onTalk, onReport }:
 }
 
 export function MetricsTable({ agents }: {agents: Agent[]}) {
-  return <div className={styles.scroll}><table className={styles.table}>
+  return <div className={styles.scroll} role="region" tabIndex={0} aria-label="Agent performance metrics"><table className={styles.table}>
     <thead><tr><th scope="col">Agent</th><th scope="col">Recorded</th><th scope="col">Completed</th><th scope="col">Failed</th><th scope="col">P95</th><th scope="col">Est. tokens</th></tr></thead>
     <tbody>{agents.map(agent => <tr key={agent.id}><th scope="row">{agent.name}</th><td>{count(agent.metrics.recorded)}</td><td>{count(agent.metrics.completed)}</td><td>{count(agent.metrics.failed)}</td><td>{latency(agent.metrics.p95_latency_ms)}</td><td>{count(agent.metrics.estimated_tokens)}</td></tr>)}</tbody>
   </table></div>;
@@ -260,7 +260,7 @@ export function Handoffs({ items, agents }: {items: Handoff[]; agents: Agent[]})
 
 function UsageTable({ rows }: {rows: ModelUsage[]}) {
   if (!rows.length) return <p className={styles.empty}>No model usage was recorded for this selection.</p>;
-  return <div className={styles.scroll}><table className={styles.table}><thead><tr>
+  return <div className={styles.scroll} role="region" tabIndex={0} aria-label="Recorded model usage"><table className={styles.table}><thead><tr>
     <th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Failures</th><th scope="col">Average</th><th scope="col">Est. tokens</th>
   </tr></thead><tbody>{rows.map(row => <tr key={`${row.provider}:${row.model}`}>
     <th scope="row">{row.model || "Unspecified"}{row.provider && ` · ${row.provider}`}</th>

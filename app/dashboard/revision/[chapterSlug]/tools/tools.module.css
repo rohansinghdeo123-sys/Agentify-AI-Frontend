@@ -67,10 +67,9 @@
   gap: 0.8rem;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-xl);
-  background: color-mix(in srgb, var(--ds-surface-elevated) 90%, transparent);
+  background: var(--ds-surface-elevated);
   padding: 0.8rem;
   box-shadow: var(--ds-shadow-md);
-  backdrop-filter: blur(18px);
 }
 
 .scopeIdentity {
@@ -383,6 +382,10 @@
 
   .selectors {
     grid-template-columns: 1fr;
+  }
+
+  .selectors select {
+    font-size: 1rem;
   }
 
   .refreshButton {

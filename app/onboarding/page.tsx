@@ -210,7 +210,7 @@ export default function OnboardingPage() {
                 setError("");
               },
               <>
-                <span className="mr-2 rounded-full bg-[#0E7490]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#0E7490]">
+                <span className="onboarding-consent-tag">
                   Required
                 </span>
                 I agree to AgentifyAI{" "}
@@ -227,7 +227,7 @@ export default function OnboardingPage() {
                 setError("");
               },
               <>
-                <span className="mr-2 rounded-full bg-[#0E7490]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#0E7490]">
+                <span className="onboarding-consent-tag">
                   Required
                 </span>
                 I consent to collection and use of my personal information in
@@ -242,7 +242,7 @@ export default function OnboardingPage() {
                 setError("");
               },
               <>
-                <span className="mr-2 rounded-full bg-slate-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--agentify-muted-text)]">
+                <span className="onboarding-consent-tag" data-optional>
                   Optional
                 </span>
                 Send me occasional learning tips and product updates. This is
@@ -298,7 +298,6 @@ export default function OnboardingPage() {
             id="onboarding-name"
             type="text"
             autoComplete="name"
-            autoFocus
             maxLength={80}
             value={displayName}
             onChange={(event) => {
@@ -306,13 +305,15 @@ export default function OnboardingPage() {
               setError("");
             }}
             placeholder="Enter your name"
+            aria-describedby={error ? "onboarding-name-error" : undefined}
             className={error ? "has-error" : ""}
           />
-          {error ? <p className="onboarding-inline-error">{error}</p> : null}
+          {error ? <p id="onboarding-name-error" className="onboarding-inline-error" role="alert">{error}</p> : null}
           <button
             type="submit"
             className="onboarding-primary"
             disabled={!validName || saving}
+            aria-busy={saving}
           >
             {saving ? "Saving..." : "Continue"}
           </button>
@@ -336,6 +337,7 @@ export default function OnboardingPage() {
           <select
             id="onboarding-class"
             value={classLevel}
+            aria-describedby={error ? "onboarding-class-error" : undefined}
             onChange={(event) => {
               setClassLevel(event.target.value as ClassLevel);
               setError("");
@@ -350,11 +352,12 @@ export default function OnboardingPage() {
           </select>
           <span className="onboarding-select-chevron" aria-hidden="true" />
         </div>
-        {error ? <p className="onboarding-inline-error">{error}</p> : null}
+        {error ? <p id="onboarding-class-error" className="onboarding-inline-error" role="alert">{error}</p> : null}
         <button
           type="button"
           className="onboarding-primary"
           disabled={!classLevel || saving}
+          aria-busy={saving}
           onClick={() => void finishOnboarding(classLevel)}
         >
           {saving ? "Saving..." : "Continue"}

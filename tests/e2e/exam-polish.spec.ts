@@ -6,6 +6,36 @@ test.beforeAll(async ({ request }) => {
   await request.get("/dashboard/exam/workspace");
 });
 
+test("Written history selects a filter and preserves line breaks in saved feedback", async ({ page }) => {
+  await installWorkspaceMocks(page, "dark");
+  const question = "Explain the bonding in methane.";
+  const modelAnswer = "Carbon shares electrons with four hydrogen atoms.\nEach shared pair forms a covalent bond.";
+  const attempt = {
+    id: 7, session_id: 2, question_text: question, question_type: "long_answer", marks_total: 5,
+    marks_awarded: 4, score_percentage: 80, evaluation_status: "evaluated", topic: "Alkanes", subject: "Chemistry",
+    submitted_at: "2026-09-08T09:00:00.000Z", created_at: "2026-09-08T09:00:00.000Z",
+  };
+  await page.route(`${WORKSPACE_TEST_BACKEND}/exam/written-practice/history?*`, (route) => route.fulfill({
+    json: { total: 2, attempts: [attempt, { ...attempt, id: 8, question_text: "Describe propane.", evaluation_status: "awaiting_answer", marks_awarded: null, score_percentage: null }] },
+  }));
+  await page.route(`${WORKSPACE_TEST_BACKEND}/exam/student-weakness-report?*`, (route) => route.fulfill({ json: { total: 0, weaknesses: [] } }));
+  await page.route(`${WORKSPACE_TEST_BACKEND}/exam/student-weakness-report/by-topic`, (route) => route.fulfill({ json: { total_topics: 0, topics: [] } }));
+  await page.route(`${WORKSPACE_TEST_BACKEND}/exam/written-practice/attempts/7/feedback`, (route) => route.fulfill({
+    json: { attempt_id: 7, marks_awarded: 4, marks_total: 5, score_percentage: 80, covered_points: ["Four covalent bonds"], teacher_feedback: "Explain how the electrons are shared.", model_answer: modelAnswer },
+  }));
+
+  await page.goto("/dashboard/exam/workspace/history");
+  await expect(page.getByRole("heading", { name: "Describe propane." })).toBeVisible();
+  const filters = page.getByRole("group", { name: "Filter attempts" });
+  const evaluated = filters.getByRole("button", { name: "Evaluated", exact: true });
+  await evaluated.click();
+  await expect(evaluated).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Describe propane." })).toBeHidden();
+  await page.getByRole("link", { name: "View feedback" }).click();
+  await expect(page.getByRole("heading", { name: "Teacher feedback", exact: true })).toBeFocused();
+  await expect(page.getByText("Carbon shares electrons", { exact: false })).toHaveCSS("white-space", "pre-wrap");
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`Exam holds submitted settings and recovers the answer draft in ${theme}`, async ({ page }, testInfo) => {
     await installWorkspaceMocks(page, theme);

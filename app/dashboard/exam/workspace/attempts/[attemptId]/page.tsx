@@ -51,13 +51,13 @@ export default function AttemptFeedbackPage() {
     <div className={styles.page}>
       <div className={styles.frame}>
         <header className={styles.topbar}>
-          <div className={styles.breadcrumbs} aria-label="Breadcrumb">
+          <nav className={styles.breadcrumbs} aria-label="Breadcrumb">
             <Link href={`/dashboard/exam?${scopeQuery}`}><AppIcon name="arrowRight" />Exam Lab</Link>
             <span aria-hidden="true">/</span>
             <Link href={`/dashboard/exam/workspace/history?${scopeQuery}`}>History</Link>
             <span aria-hidden="true">/</span>
-            <span>Feedback</span>
-          </div>
+            <span aria-current="page">Feedback</span>
+          </nav>
           <Link className={styles.historyLink} href={`/dashboard/exam/workspace/history?${scopeQuery}`}><AppIcon name="history" />All attempts</Link>
         </header>
 

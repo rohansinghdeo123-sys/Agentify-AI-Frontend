@@ -7,6 +7,48 @@ test.beforeAll(async ({ request }) => {
   await request.get("/dashboard/study/session/compile-fixture?fresh=1", { timeout: 120_000 });
 });
 
+test("the conversation library recovers sync and keeps long titles and actions usable", async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: isMobile ? 320 : 900, height: 900 });
+  await installWorkspaceMocks(page, isMobile ? "dark" : "light", { state: "ready" });
+  const title = "The relationship between molecular mass and stoichiometric coefficients";
+  let offline = true;
+  await page.route(`${WORKSPACE_TEST_BACKEND}/coach/conversations/${WORKSPACE_TEST_USER_ID}`, (route) => route.fulfill({
+    status: offline && route.request().method() !== "OPTIONS" ? 503 : 200,
+    headers: {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "Authorization, Content-Type",
+    },
+    json: offline ? { detail: "Temporary sync outage" } : { conversations: [{
+      id: "long-title-history",
+      title,
+      updatedAt: "2026-09-08T09:00:00.000Z",
+      messages: [{ role: "user", content: "What does a coefficient represent?", timestamp: "2026-09-08T09:00:00.000Z" }],
+    }] },
+  }));
+  await page.goto("/dashboard/study/history");
+  await expect(page.getByText(/Study history could not sync/)).toBeVisible();
+  offline = false;
+  await page.getByRole("button", { name: "Retry sync" }).click();
+
+  const titleText = page.getByText(title, { exact: true });
+  await expect(titleText).toBeVisible();
+  await expect(titleText).toHaveCSS("white-space", "normal");
+  await expect(page.getByText(/1 message ·/)).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search study conversations" });
+  await search.focus();
+  await expect(search).toHaveCSS("font-size", "16px");
+  await search.fill("unmatched topic");
+  await expect(page.getByRole("heading", { name: "No matching conversations" })).toBeVisible();
+  await search.fill("stoichiometric");
+  await expect(titleText).toBeVisible();
+
+  const actions = page.getByRole("group", { name: `Manage ${title}` }).getByRole("button");
+  const sizes = await actions.evaluateAll((buttons) => buttons.map(({ clientWidth, clientHeight }) => ({ clientWidth, clientHeight })));
+  expect(sizes).toHaveLength(4);
+  expect(sizes.every(({ clientWidth, clientHeight }) => clientWidth >= 44 && clientHeight >= 44)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
 test("the tutor formats a live answer and keeps the reader's scroll position", async ({ page }) => {
   await installWorkspaceMocks(page, "light", { state: "empty" });
   await page.addInitScript((backend) => {

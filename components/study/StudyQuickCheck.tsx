@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/ui/primitives";
 import { useRef, useState } from "react";
 import { getStudyRouteCheck, recordStudyRouteHeartbeat, type StudyRouteCheck } from "@/features/study/api";
 import styles from "./planned-learning.module.css";
@@ -46,7 +47,7 @@ export default function StudyQuickCheck(props: Props) {
     <h3>Quick check</h3>
     <p>Your answers update mastery and the next learning recommendation.</p>
     {error ? <p role="alert">{error}</p> : null}
-    {!check ? <button disabled={loading} onClick={() => void load()}>{loading ? "Preparing check..." : "Start / resume quick check"}</button> : <>
+    {!check ? <Button type="button" className={styles.checkAction} disabled={loading} onClick={() => void load()}>{loading ? "Preparing check..." : "Start / resume quick check"}</Button> : <>
       {check.questions.map((q, index) => <fieldset key={q.id} disabled={props.saving}>
         <legend>{index + 1}. {q.question}</legend>
         {q.options.map((option) => <label key={option}>
@@ -54,8 +55,8 @@ export default function StudyQuickCheck(props: Props) {
             onChange={() => void choose(q.id, option[0])} /> {option}
         </label>)}
       </fieldset>)}
-      <button disabled={syncing || props.saving || check.questions.some((q) => !answers[q.id])}
-        onClick={() => void props.onSubmit(check.id, answers)}>{props.saving ? "Saving..." : "Check answers and update plan"}</button>
+      <Button type="button" className={styles.checkAction} disabled={syncing || props.saving || check.questions.some((q) => !answers[q.id])}
+        onClick={() => void props.onSubmit(check.id, answers)}>{props.saving ? "Saving..." : "Check answers and update plan"}</Button>
     </>}
   </section>;
 }

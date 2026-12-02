@@ -90,6 +90,37 @@ test.beforeAll(async ({ request }) => {
   }
 });
 
+test("Paper details keep long questions readable and restore focus after cancel", async ({ page }) => {
+  await installWorkspaceMocks(page, "light");
+  const paper = { ...readyPaper, file_name: `${"hydrocarbons".repeat(16)}.txt` };
+  const question = "Hydrocarbon".repeat(18);
+  await page.route(`${WORKSPACE_TEST_BACKEND}/exam/papers/41`, (route) => json(route, { paper, analysis: {} }));
+  await page.route(`${WORKSPACE_TEST_BACKEND}/exam/papers/41/questions`, (route) => json(route, {
+    paper_id: paper.id, count: 1, questions: [{
+      id: 1, paper_id: paper.id, question_number: "Q1", section_name: "Section A",
+      question_text: question, marks: 5, question_type: "long_answer",
+      intent: "explain", difficulty: "medium", topic: "Alkanes", concept_tags: [],
+      expected_answer_style: "explanation", confidence_score: 0.95,
+    }],
+  }));
+
+  await page.goto(`/dashboard/exam/papers/41?${scope}`);
+  await page.getByRole("button", { name: /Extracted questions/ }).click();
+  const questionHeading = page.getByRole("heading", { name: question });
+  await expect(questionHeading).toBeVisible();
+  await expect.poll(() => questionHeading.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  const deleteButton = page.getByRole("button", { name: "Delete", exact: true });
+  await deleteButton.click();
+  const dialog = page.getByRole("dialog", { name: "Delete this paper?" });
+  const keepPaper = dialog.getByRole("button", { name: "Keep paper" });
+  await expect(keepPaper).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("button", { name: "Delete permanently" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(deleteButton).toBeFocused();
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`MCQ keeps five-question progress, stage focus and truthful save status in ${theme}`, async ({ page, isMobile }, testInfo) => {
     const errors = watchPageErrors(page);

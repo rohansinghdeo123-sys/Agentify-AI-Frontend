@@ -94,13 +94,13 @@ export default function WrittenHistoryPage() {
     <div className={styles.page}>
       <div className={styles.frame}>
         <header className={styles.topbar}>
-          <div className={styles.breadcrumbs} aria-label="Breadcrumb">
+          <nav className={styles.breadcrumbs} aria-label="Breadcrumb">
             <Link href={`/dashboard/exam?${scopeQuery}`}><AppIcon name="arrowRight" />Exam Lab</Link>
             <span aria-hidden="true">/</span>
             <Link href={`/dashboard/exam/workspace?${scopeQuery}`}>Answer Workspace</Link>
             <span aria-hidden="true">/</span>
-            <span>History</span>
-          </div>
+            <span aria-current="page">History</span>
+          </nav>
           <button className={styles.quietButton} type="button" onClick={() => void loadReview()} disabled={busy}>
             {busy ? "Refreshing..." : "Refresh insights"}
           </button>
@@ -129,9 +129,9 @@ export default function WrittenHistoryPage() {
           <section className={styles.historyPanel}>
             <div className={styles.reviewHeading}>
               <div><p className={styles.eyebrow}>Attempts</p><h2>Recent answers</h2></div>
-              <div className={styles.filterGroup} aria-label="Filter attempts">
+              <div className={styles.filterGroup} role="group" aria-label="Filter attempts">
                 {(["all", "evaluated", "awaiting"] as AttemptFilter[]).map((item) => (
-                  <button key={item} type="button" data-selected={filter === item} onClick={() => setFilter(item)}>
+                  <button key={item} type="button" aria-pressed={filter === item} onClick={() => setFilter(item)}>
                     {item === "awaiting" ? "Not evaluated" : formatLabel(item)}
                   </button>
                 ))}

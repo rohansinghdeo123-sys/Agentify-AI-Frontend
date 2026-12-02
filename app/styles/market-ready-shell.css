@@ -443,14 +443,20 @@
   right: 0;
   display: grid;
   width: min(18.5rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 5.5rem - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   gap: 0.55rem;
   border: 1px solid var(--market-border);
   border-radius: 1.15rem;
-  background: color-mix(in srgb, var(--market-surface-strong) 96%, transparent);
+  background: var(--market-surface-strong);
   padding: 0.7rem;
   box-shadow: 0 24px 70px rgba(15, 23, 42, 0.18);
-  backdrop-filter: blur(24px);
-  animation: market-menu-in 160ms ease-out;
+  animation: market-menu-in var(--ds-duration-fast) var(--ds-ease-standard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-user-popover { animation: none; }
 }
 
 @keyframes market-menu-in {
@@ -477,6 +483,13 @@
   height: 2.45rem;
 }
 
+.market-user-profile :is(strong, small) {
+  font-size: .8125rem;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .market-user-service-row {
   display: flex;
   min-height: 2.75rem;
@@ -485,7 +498,7 @@
   gap: 0.75rem;
   padding: 0 0.35rem;
   color: var(--market-muted);
-  font-size: 0.7rem;
+  font-size: .8125rem;
   font-weight: 680;
 }
 
@@ -494,7 +507,13 @@
   border: 0;
   background: transparent;
   padding: 0 0.25rem;
+  color: var(--ds-accent-teal);
   box-shadow: none;
+  backdrop-filter: none;
+}
+
+.market-ready-shell .market-user-service-row .backend-status.is-checking {
+  color: var(--ds-warning);
 }
 
 .market-ready-shell .market-user-popover .theme-toggle-button,
@@ -510,7 +529,7 @@
   background: transparent;
   padding: 0.66rem 0.72rem;
   color: var(--market-muted);
-  font-size: 0.74rem;
+  font-size: .875rem;
   font-weight: 700;
   text-decoration: none;
   cursor: pointer;

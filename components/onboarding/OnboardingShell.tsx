@@ -2,7 +2,7 @@
 
 import ChatThinkingLogo from "@/components/brand/ChatThinkingLogo";
 import ThemeToggle from "@/components/ThemeToggle";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export default function OnboardingShell({
   step,
@@ -19,6 +19,14 @@ export default function OnboardingShell({
   footer?: ReactNode;
   fontClassName?: string;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (step === previousStep.current) return;
+    previousStep.current = step;
+    heading.current?.focus();
+  }, [step]);
+
   return (
     <main id="main-content" className={`onboarding-page ${fontClassName || ""}`}>
       <div className="onboarding-ambient" aria-hidden="true">
@@ -40,7 +48,7 @@ export default function OnboardingShell({
 
       <section className="onboarding-stage">
         <div className="onboarding-copy">
-          <div className="onboarding-step-dots" aria-label={`Step ${step + 1} of 3`}>
+          <div className="onboarding-step-dots" aria-hidden="true">
             {[0, 1, 2].map((item) => (
               <span
                 key={item}
@@ -49,7 +57,7 @@ export default function OnboardingShell({
               />
             ))}
           </div>
-          <h1>{title}</h1>
+          <h1 ref={heading} tabIndex={-1}><span className="sr-only">Step {step + 1} of 3. </span>{title}</h1>
           <p>{subtitle}</p>
         </div>
 

@@ -1,6 +1,41 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installWorkspaceMocks, WORKSPACE_TEST_BACKEND } from "./helpers/mockWorkspace";
+import planned from "./fixtures/planned-learning.json";
+
+test("the active roadmap expands one accessible topic at a time on narrow screens", async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: isMobile ? 320 : 820, height: 900 });
+  await installWorkspaceMocks(page, isMobile ? "dark" : "light");
+  await page.route(`${WORKSPACE_TEST_BACKEND}/planning/route/**`, (route) => route.fulfill({
+    headers: {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "Authorization, Content-Type",
+    },
+    json: planned.route,
+  }));
+  await page.goto("/dashboard/planning/active");
+  const chapters = page.getByRole("navigation", { name: "Planned chapters" });
+  await expect(chapters.getByRole("button", { pressed: true })).toContainText("Some Basic Concepts of Chemistry");
+  const roadmap = page.getByRole("region", { name: "Learn the chapter in the right order" });
+  const coverage = roadmap.getByText("NCERT coverage", { exact: true });
+  await expect(roadmap.getByRole("button", { name: /^Chemistry and the Nature of Matter/ })).toBeVisible();
+  await expect(coverage).toHaveCount(0);
+
+  const first = roadmap.getByRole("button", { name: /^Chemistry and the Nature of Matter/ });
+  const second = roadmap.getByRole("button", { name: /^Measurement and Reliable Chemical Data/ });
+  await first.focus();
+  await page.keyboard.press("Enter");
+  await expect(first).toHaveAttribute("aria-expanded", "true");
+  await expect(coverage).toHaveCount(1);
+  await expect(coverage).toBeVisible();
+  await second.focus();
+  await page.keyboard.press("Space");
+  await expect(first).toHaveAttribute("aria-expanded", "false");
+  await expect(second).toHaveAttribute("aria-expanded", "true");
+  await expect(coverage).toHaveCount(1);
+  expect(await roadmap.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
 
 test("a temporary catalog failure keeps reviewed chapters selectable and can recover", async ({ page }) => {
   await installWorkspaceMocks(page);

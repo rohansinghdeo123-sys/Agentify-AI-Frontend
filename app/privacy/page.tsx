@@ -1,4 +1,6 @@
 import Link from "next/link";
+import ThemeToggle from "@/components/ThemeToggle";
+import styles from "@/app/styles/legal.module.css";
 import {
   DATA_REQUEST_LINKS,
   LEGAL_EFFECTIVE_DATE,
@@ -45,28 +47,31 @@ const privacySections = [
 
 export default function PrivacyPage() {
   return (
-    <main id="main-content" className="min-h-[100dvh] bg-[radial-gradient(circle_at_12%_0%,rgba(20,184,166,0.14),transparent_32%),radial-gradient(circle_at_88%_10%,rgba(242,184,75,0.12),transparent_28%),var(--agentify-bg)] px-5 py-8 text-[var(--agentify-primary-text)] sm:px-8">
+    <main id="main-content" className={styles.page}>
       <section className="mx-auto w-full max-w-5xl">
-        <nav className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-          <Link href="/login" className="font-semibold text-[#0E7490] hover:underline">
+        <nav className={styles.nav} aria-label="Legal navigation">
+          <Link href="/login" className={styles.link}>
             Back to sign in
           </Link>
-          <Link href="/terms" className="font-semibold text-[var(--agentify-muted-text)] hover:text-[#0E7490]">
-            Terms of Service
-          </Link>
+          <div className={styles.navActions}>
+            <Link href="/terms" className={styles.link}>
+              Terms of Service
+            </Link>
+            <ThemeToggle compact />
+          </div>
         </nav>
 
-        <header className="pt-12">
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#0E7490]">
+        <header className="pt-8 sm:pt-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--ds-accent-teal)]">
             AgentifyAI privacy
           </p>
           <h1 className="mt-4 max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">
             Privacy Policy
           </h1>
-          <p className="mt-4 text-sm font-semibold text-[var(--agentify-muted-text)]">
+          <p className="mt-4 text-sm font-semibold text-[var(--ds-text-secondary)]">
             Effective {LEGAL_EFFECTIVE_DATE}
           </p>
-          <p className="mt-5 max-w-3xl text-sm leading-7 text-[var(--agentify-muted-text)] sm:text-base">
+          <p className="mt-5 max-w-3xl text-sm leading-7 text-[var(--ds-text-secondary)] sm:text-base">
             This policy explains how AgentifyAI handles student profile data, study activity, uploaded material,
             AI interactions, and account requests.
           </p>
@@ -77,10 +82,10 @@ export default function PrivacyPage() {
             {privacySections.map((section) => (
               <article
                 key={section.title}
-                className="rounded-[1.5rem] border border-[var(--agentify-border)] bg-[var(--agentify-card-bg)] p-5 shadow-[0_18px_52px_rgba(15,23,42,0.08)] backdrop-blur-xl"
+                className={styles.section}
               >
                 <h2 className="text-lg font-semibold tracking-tight">{section.title}</h2>
-                <p className="mt-3 text-sm leading-7 text-[var(--agentify-muted-text)]">
+                <p className="mt-3 text-[var(--ds-text-secondary)]">
                   {section.body}
                 </p>
               </article>
@@ -88,19 +93,19 @@ export default function PrivacyPage() {
           </section>
 
           <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-            <div className="rounded-[1.5rem] border border-[#14B8A6]/25 bg-[#14B8A6]/10 p-5">
-              <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-[#0E7490]">
+            <div className={`${styles.support} ${styles.commitments}`}>
+              <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-[var(--ds-accent-teal)]">
                 Privacy commitments
               </h2>
-              <ul className="mt-4 space-y-3 text-sm leading-6 text-[var(--agentify-muted-text)]">
+              <ul className="mt-4 space-y-3 text-sm leading-6 text-[var(--ds-text-secondary)]">
                 {STUDENT_PRIVACY_COMMITMENTS.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
             </div>
 
-            <div className="rounded-[1.5rem] border border-[var(--agentify-border)] bg-[var(--agentify-card-bg)] p-5">
-              <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-[var(--agentify-muted-text)]">
+            <div className={styles.support}>
+              <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-[var(--ds-text-secondary)]">
                 Your choices
               </h2>
               <div className="mt-4 space-y-3">
@@ -108,12 +113,12 @@ export default function PrivacyPage() {
                   <a
                     key={item.label}
                     href={item.href}
-                    className="block rounded-2xl border border-[var(--agentify-border)] bg-white/[0.04] p-4 transition hover:border-[#0E7490]/35"
+                    className={styles.supportLink}
                   >
-                    <span className="text-sm font-semibold text-[var(--agentify-primary-text)]">
+                    <span className="text-sm font-semibold text-[var(--ds-text-primary)]">
                       {item.label}
                     </span>
-                    <span className="mt-1 block text-xs leading-5 text-[var(--agentify-muted-text)]">
+                    <span className="mt-1 block text-sm leading-5 text-[var(--ds-text-secondary)]">
                       {item.detail}
                     </span>
                   </a>
@@ -121,9 +126,9 @@ export default function PrivacyPage() {
               </div>
             </div>
 
-            <p className="rounded-[1.5rem] border border-amber-300/25 bg-amber-300/10 p-4 text-xs leading-6 text-[var(--agentify-muted-text)]">
+            <p className={`${styles.support} ${styles.contact} text-sm leading-6 text-[var(--ds-text-secondary)]`}>
               Privacy questions can be sent to{" "}
-              <a className="font-semibold text-[#0E7490] hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>
+              <a className={styles.link} href={`mailto:${SUPPORT_EMAIL}`}>
                 {SUPPORT_EMAIL}
               </a>
               .

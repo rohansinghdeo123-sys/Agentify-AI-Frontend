@@ -18,6 +18,7 @@ const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers
 
 test("executive views use recorded activity and persist requests", async ({page}, testInfo) => {
   const theme = testInfo.project.name === "mobile-chrome" ? "dark" : "light";
+  if (theme === "dark") await page.setViewportSize({width:320,height:700});
   await installWorkspaceMocks(page,theme,{founder:true});
   await page.addInitScript(() => {
     window.speechSynthesis.speak = (utterance) => {
@@ -70,21 +71,25 @@ test("executive views use recorded activity and persist requests", async ({page}
   await page.goto("/dashboard/internal/admin");
   await expect(page).toHaveURL(new RegExp(`${routePath}$`));
   await expect(page.getByRole("heading", {name:"Workforce Command Center"})).toBeVisible();
+  const navigation = page.getByRole("navigation",{ name:"Agent HQ sections" });
+  expect(await navigation.evaluate(nav => nav.scrollWidth - nav.clientWidth)).toBeLessThanOrEqual(1);
   const face = page.getByRole("button",{name:"View Study Coach, Study Lab Coach"}).locator('span[aria-hidden="true"] > span').first();
   await expect(face).toHaveCSS("background-image", /portraits.webp/);
   await expect(face).toHaveCSS("animation-name", /portrait-presence$/);
   await expect(page.getByText("Review coach failures")).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(testInfo.project.use.viewport?.width || 1280);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({path:testInfo.outputPath("command-center.png"),fullPage:true});
   await page.getByRole("button",{name:"Accept",exact:true}).click();
   await expect(page.getByText("Accepted",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"View Study Coach, Study Lab Coach"}).click();
-  await expect(page.getByRole("heading",{name:"AI Organization",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"AI Organization",exact:true})).toBeFocused();
+  await expect(page.getByRole("button",{name:"View Study Coach, Study Lab Coach"})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByText("Rohan Singh Deo")).toBeVisible();
   await expect(page.getByText("Amit",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Command Center",exact:true}).click();
   await page.getByRole("button",{name:"Chat with Study Coach",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Chat with Study Coach",exact:true})).toBeVisible();
+  await expect(page.getByLabel("Question",{exact:true})).toBeFocused();
   await page.getByLabel("Question",{exact:true}).fill("Which study runs failed?");
   await page.getByRole("button",{name:"Send message",exact:true}).click();
   await expect(page.getByText("One of three observed study runs failed.")).toBeVisible();
@@ -99,6 +104,15 @@ test("executive views use recorded activity and persist requests", async ({page}
   expect(runs[0].ending_on).toBe("2026-11-15");
   expect(runs[0].participant_ids).toEqual(["coach"]);
   await page.getByRole("button",{name:"Performance & Observability",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Performance & Observability",exact:true})).toBeFocused();
+  if (theme === "dark") {
+    const metricsRegion = page.getByRole("region",{name:"Agent performance metrics"});
+    await metricsRegion.focus();
+    await expect(metricsRegion).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => metricsRegion.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  }
   await page.getByRole("button",{name:"Trace",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Trace detail"})).toBeVisible();
   await page.reload();

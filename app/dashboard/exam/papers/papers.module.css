@@ -615,6 +615,8 @@
   display: grid;
   gap: 18px;
   min-height: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   width: 100%;
 }
 
@@ -651,9 +653,7 @@
 }
 
 .detailTitle h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: pretty;
 }
 
 .detailMeta,
@@ -673,7 +673,7 @@
 
 .detailMeta span {
   color: var(--color-text-tertiary);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 
 .detailMeta span + span::before {
@@ -793,7 +793,7 @@
   align-items: center;
   display: grid;
   gap: 10px;
-  grid-template-columns: minmax(85px, 0.8fr) minmax(70px, 1fr) auto;
+  grid-template-columns: minmax(0, 0.8fr) minmax(2rem, 1fr) auto;
 }
 
 .metricRow span,
@@ -874,14 +874,14 @@
 
 .questionCopy h3 {
   color: var(--color-text-primary);
-  font-size: 0.87rem;
+  font-size: 0.95rem;
   line-height: 1.55;
   margin: 0;
 }
 
 .questionCopy p {
   color: var(--color-text-tertiary);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   margin: 7px 0 0;
 }
 
@@ -936,7 +936,7 @@
   display: flex;
   inset: 0;
   justify-content: center;
-  padding: 20px;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   position: fixed;
   z-index: 120;
 }
@@ -946,8 +946,12 @@
   border: 1px solid var(--color-border-hover);
   border-radius: 20px;
   box-shadow: var(--shadow-elevated);
+  max-height: 100%;
   max-width: 430px;
-  padding: 24px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: clamp(1rem, 4vw, 1.5rem);
   width: 100%;
 }
 
@@ -970,7 +974,7 @@
 
 .confirmDialog p {
   color: var(--color-text-tertiary);
-  font-size: 0.78rem;
+  font-size: 0.875rem;
   line-height: 1.6;
   margin: 0;
 }

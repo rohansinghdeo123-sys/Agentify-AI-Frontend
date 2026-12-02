@@ -95,12 +95,6 @@
   --transition-slow:   300ms ease;
 }
 
-@media (max-width: 359px) {
-  .dashboard-shell .backend-status {
-    display: none;
-  }
-}
-
 /* ============================================================
    2. LIGHT MODE OVERRIDES
    ============================================================ */
@@ -6918,10 +6912,6 @@ body {
     gap: 0.4rem;
   }
 
-  .dashboard-shell .backend-status {
-    display: none !important;
-  }
-
   .dashboard-shell .dashboard-nav-card {
     border-radius: 0.95rem !important;
     padding-inline: 0.65rem !important;
@@ -11071,7 +11061,7 @@ body {
    ============================================================ */
 .onboarding-page {
   --onboarding-bg: linear-gradient(180deg, #FCFAF6 0%, #F4F0E8 100%);
-  --onboarding-card: rgba(255,255,255,0.88);
+  --onboarding-card: var(--ds-surface-elevated);
   --onboarding-field: rgba(255,255,255,0.86);
   --onboarding-border: var(--agentify-bright-border-strong, var(--color-border-default));
   --onboarding-muted: var(--agentify-bright-muted, var(--color-text-secondary));
@@ -11216,7 +11206,6 @@ body {
   border-radius: 1.35rem;
   background: var(--onboarding-card);
   box-shadow: 0 24px 62px rgba(34,43,64,0.11), inset 0 1px 0 rgba(255,255,255,0.72);
-  backdrop-filter: blur(24px);
 }
 
 .onboarding-review-card {
@@ -11240,12 +11229,29 @@ body {
   font-size: 0.94rem;
   line-height: 1.48;
   cursor: pointer;
-  transition: background var(--transition-fast), transform var(--transition-fast);
+  transition: background-color var(--ds-duration-fast) var(--ds-ease-standard);
 }
 
 .onboarding-review-row:hover {
   background: color-mix(in srgb, var(--color-agent-teal) 7%, transparent);
-  transform: translateY(-1px);
+}
+
+.onboarding-consent-tag {
+  display: inline-block;
+  margin-inline-end: .4rem;
+  border-radius: 999px;
+  background: var(--ds-accent-teal-soft);
+  padding: .12rem .45rem;
+  color: var(--ds-accent-teal);
+  font-size: .6875rem;
+  font-weight: 750;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.onboarding-consent-tag[data-optional] {
+  background: var(--ds-bg-subtle);
+  color: var(--ds-text-secondary);
 }
 
 .onboarding-review-row input {
@@ -11264,7 +11270,7 @@ body {
   border: 1px solid color-mix(in srgb, var(--color-agent-teal) 55%, var(--onboarding-border));
   border-radius: 0.34rem;
   color: white;
-  background: linear-gradient(135deg, var(--color-agent-cyan), var(--color-agent-teal));
+  background: linear-gradient(135deg, #0e7490, #0f766e);
   box-shadow: 0 5px 14px rgba(20,184,166,0.18);
 }
 
@@ -11274,20 +11280,21 @@ body {
 }
 
 .onboarding-review-row input:not(:checked) + .onboarding-checkbox {
+  border-color: var(--ds-accent-teal);
   color: transparent;
   background: transparent;
   box-shadow: none;
 }
 
 .onboarding-review-row input:focus-visible + .onboarding-checkbox {
-  outline: 3px solid color-mix(in srgb, var(--color-agent-teal) 24%, transparent);
+  outline: 2px solid var(--ds-accent-teal);
   outline-offset: 2px;
 }
 
 .onboarding-review-row a,
 .onboarding-footer button,
 .onboarding-later {
-  color: var(--color-agent-cyan);
+  color: var(--ds-accent-teal);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--color-agent-teal) 38%, transparent);
   text-underline-offset: 0.2rem;
@@ -11296,7 +11303,7 @@ body {
 .onboarding-review-row a:hover,
 .onboarding-footer button:hover,
 .onboarding-later:hover {
-  color: var(--color-agent-teal);
+  text-decoration-color: currentColor;
 }
 
 .onboarding-primary {
@@ -11309,32 +11316,37 @@ body {
   border-radius: 0.95rem;
   padding: 0.9rem 1.4rem;
   color: #fff;
-  background: linear-gradient(135deg, #0F172A, var(--color-agent-cyan) 58%, var(--color-agent-teal));
+  background: linear-gradient(135deg, #0f4157, #0e7490 56%, #0f766e);
   box-shadow: 0 16px 34px rgba(14,116,144,0.2), inset 0 1px 0 rgba(255,255,255,0.18);
   font-size: 0.98rem;
   font-weight: 800;
   transition: transform var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast);
 }
 
-.onboarding-primary:not(:disabled):hover {
+.onboarding-primary:not(:disabled, [aria-disabled="true"]):hover {
   transform: translateY(-1px);
   box-shadow: 0 20px 42px rgba(14,116,144,0.26), inset 0 1px 0 rgba(255,255,255,0.2);
 }
 
-.onboarding-primary:not(:disabled):active {
-  transform: translateY(0);
+.onboarding-primary:not(:disabled, [aria-disabled="true"]):active {
+  transform: translateY(1px);
 }
 
 .onboarding-primary:focus-visible,
 .onboarding-form input:focus-visible,
-.onboarding-form select:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--color-agent-teal) 25%, transparent);
+.onboarding-form select:focus-visible,
+.onboarding-review-row a:focus-visible,
+.onboarding-footer button:focus-visible,
+.onboarding-later:focus-visible {
+  outline: 2px solid var(--ds-accent-teal);
   outline-offset: 3px;
 }
 
 .onboarding-primary:disabled {
   cursor: not-allowed;
-  opacity: 0.38;
+  border-color: var(--ds-border);
+  background: var(--ds-bg-subtle);
+  color: var(--ds-text-secondary);
   box-shadow: none;
 }
 
@@ -11364,7 +11376,7 @@ body {
 }
 
 .onboarding-form input::placeholder {
-  color: var(--color-text-tertiary);
+  color: var(--ds-text-muted);
 }
 
 .onboarding-form input:hover,
@@ -11374,9 +11386,8 @@ body {
 
 .onboarding-form input:focus,
 .onboarding-form select:focus {
-  border-color: var(--color-agent-teal);
-  background: rgba(255,255,255,0.96);
-  box-shadow: 0 0 0 4px rgba(20,184,166,0.09), inset 0 1px 0 rgba(255,255,255,0.84), 0 12px 30px rgba(34,43,64,0.06);
+  border-color: var(--ds-accent-teal);
+  box-shadow: var(--ds-shadow-sm);
 }
 
 .onboarding-form input.has-error {
@@ -11405,13 +11416,14 @@ body {
 
 .onboarding-inline-error {
   margin: -0.15rem 0 0.15rem;
-  color: var(--color-accent-red);
+  color: var(--ds-danger);
   font-size: 0.82rem;
   text-align: center;
 }
 
 .onboarding-later {
   justify-self: center;
+  min-height: 2.75rem;
   border-radius: 0.7rem;
   padding: 0.55rem 0.8rem;
   font-size: 0.9rem;
@@ -11431,6 +11443,7 @@ body {
   font-size: 0.84rem;
   line-height: 1.6;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .onboarding-footer strong {
@@ -11440,6 +11453,7 @@ body {
 
 .onboarding-footer button {
   display: inline-block;
+  min-height: 2.75rem;
   margin-top: 0.12rem;
   font-weight: 700;
 }
@@ -11474,11 +11488,11 @@ body {
 }
 
 [data-theme="dark"] .onboarding-page {
+  color-scheme: dark;
   --onboarding-bg:
     radial-gradient(circle at 10% 0%, rgba(20,184,166,0.12), transparent 31%),
     radial-gradient(circle at 90% 100%, rgba(242,184,75,0.1), transparent 32%),
     linear-gradient(145deg, #030813, #07111f 55%, #07161b);
-  --onboarding-card: rgba(11,17,32,0.84);
   --onboarding-field: rgba(11,17,32,0.9);
   --onboarding-border: rgba(148,163,184,0.16);
   --onboarding-muted: var(--color-text-secondary);
@@ -11498,8 +11512,12 @@ body {
   box-shadow: 0 28px 80px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.04);
 }
 
-[data-theme="dark"] .onboarding-primary {
-  background: linear-gradient(115deg, #0e7490, #14b8a6 62%, #c59032);
+[data-theme="dark"] .onboarding-form :is(input, select) {
+  box-shadow: var(--ds-shadow-sm);
+}
+
+[data-theme="dark"] .onboarding-primary:not(:disabled) {
+  background: linear-gradient(115deg, #0f5367, #15675c 62%, #80571e);
 }
 
 @media (max-width: 640px) {
@@ -11536,7 +11554,7 @@ body {
   .onboarding-review-row {
     gap: 0.68rem;
     padding: 0.66rem 0.5rem;
-    font-size: 0.86rem;
+    font-size: 0.9375rem;
   }
 
   .onboarding-form input,
@@ -11571,9 +11589,13 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .onboarding-loading-card span {
-    animation-duration: 1.8s;
+    animation: none;
   }
+
+  .onboarding-primary:not(:disabled):is(:hover, :active) { transform: none; }
 }
+
+html[data-motion="reduced"] .onboarding-primary:not(:disabled):is(:hover, :active) { transform: none; }
 
 /* ============================================================
    WEEKLY RIVAL CHALLENGE (dashboard overview)

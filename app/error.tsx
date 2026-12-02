@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AppIcon } from "@/components/ui/Polished";
 
 export default function AppError({
@@ -11,8 +11,10 @@ export default function AppError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     console.error(error);
+    heading.current?.focus();
   }, [error]);
 
   return (
@@ -22,11 +24,11 @@ export default function AppError({
           <AppIcon name="history" className="h-5 w-5" />
         </span>
         <p className="mt-5 text-xs font-semibold text-[var(--ds-text-muted)]">Workspace interrupted</p>
-        <h1 id="error-title" className="mt-2 text-2xl font-semibold tracking-tight text-[var(--ds-text-primary)]">
+        <h1 ref={heading} id="error-title" tabIndex={-1} className="mt-2 text-2xl font-semibold tracking-tight text-[var(--ds-text-primary)]">
           That view could not finish loading.
         </h1>
         <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-[var(--ds-text-muted)]">
-          Your account and study history are safe. Try the view again, or return to the learning hub.
+          Try the view again, or return to the learning hub.
         </p>
         <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
           <button type="button" onClick={reset} className="ds-button ds-button-primary">

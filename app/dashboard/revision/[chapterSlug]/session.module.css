@@ -13,10 +13,9 @@
   gap: 0.42rem;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-xl);
-  background: color-mix(in srgb, var(--ds-surface-elevated) 86%, transparent);
+  background: var(--ds-surface-elevated);
   padding: 0.72rem 0.82rem;
   box-shadow: var(--ds-shadow-sm);
-  backdrop-filter: blur(16px);
 }
 
 .progressPill > div {
@@ -61,7 +60,7 @@
 
 .toolsLink {
   display: inline-flex;
-  min-height: 2.55rem;
+  min-height: 2.75rem;
   align-items: center;
   gap: 0.43rem;
   border: 1px solid var(--ds-border);
@@ -113,10 +112,9 @@
   gap: 0.78rem;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-xl);
-  background: color-mix(in srgb, var(--ds-surface-elevated) 90%, transparent);
+  background: var(--ds-surface-elevated);
   padding: 1rem;
   box-shadow: var(--ds-shadow-md);
-  backdrop-filter: blur(18px);
 }
 
 .railHeader p,
@@ -325,9 +323,8 @@
 .lessonCard {
   border: 1px solid var(--ds-border);
   border-radius: clamp(1.2rem, 2vw, 1.6rem);
-  background: color-mix(in srgb, var(--ds-surface-elevated) 92%, transparent);
+  background: var(--ds-surface-elevated);
   box-shadow: var(--ds-shadow-md);
-  backdrop-filter: blur(18px);
 }
 
 .lessonSkeleton {
@@ -595,7 +592,8 @@
   max-width: 72ch;
   margin: 0 auto;
   color: var(--ds-text-secondary);
-  font-size: clamp(0.91rem, 1.1vw, 1rem);
+  font-size: clamp(1rem, 1.1vw, 1.06rem);
+  overflow-wrap: anywhere;
   line-height: 1.78;
 }
 
@@ -773,7 +771,7 @@
   padding: 0.82rem;
   color: var(--ds-text-primary);
   font: inherit;
-  font-size: 0.84rem;
+  font-size: 1rem;
   line-height: 1.58;
 }
 

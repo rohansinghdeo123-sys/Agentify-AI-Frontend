@@ -4,6 +4,12 @@
   --agentify-card-bg: var(--ds-surface-elevated);
   --agentify-hover-bg: var(--ds-bg-secondary);
   --agentify-muted-text: var(--ds-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.console summary:focus-visible {
+  outline: 2px solid var(--ds-accent-teal);
+  outline-offset: -3px;
 }
 
 :global([data-theme="light"]) .console {

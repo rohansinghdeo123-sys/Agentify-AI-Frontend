@@ -290,7 +290,7 @@ function LearningRoadmap({
                   </span>
                 </button>
                 <div id={panelId} hidden={!isOpen} className={styles.unitDetailPanel}>
-                  <RoadmapUnitDetail unit={unit} roadmap={roadmap} onOpenStudy={onOpenStudy} />
+                  {isOpen ? <RoadmapUnitDetail unit={unit} roadmap={roadmap} onOpenStudy={onOpenStudy} /> : null}
                 </div>
               </article>
             </li>
@@ -441,11 +441,12 @@ export default function PlanningActive() {
                   key={chapter.chapter_slug}
                   type="button"
                   className={styles.portfolioChapter}
+                  aria-pressed={chapter.chapter_slug === roadmap.chapter_slug}
                   data-active={chapter.chapter_slug === roadmap.chapter_slug || undefined}
                   data-recommended={chapter.selected_for_today || undefined}
                   onClick={() => selectActiveChapter(chapter.chapter_slug)}
                 >
-                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <span aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
                   <span>
                     <strong>{chapter.chapter}</strong>
                     <small>{chapter.chapter_proficiency.replaceAll("_", " ")} · {chapter.progress.percentage}% ready</small>
@@ -517,8 +518,10 @@ export default function PlanningActive() {
                   <li key={`${item.unit_id}-${index}`}>
                     <span>{String(index + 1).padStart(2, "0")}</span>
                     <div>
-                      <span className={styles.routeRole} data-role={item.role}>{item.role === "main_focus" ? "Main focus" : "Quick check"}</span>
-                      <strong>{item.title}</strong>
+                      <div className={styles.routeItemHeading}>
+                        <span className={styles.routeRole} data-role={item.role}>{item.role === "main_focus" ? "Main focus" : "Quick check"}</span>
+                        <strong>{item.title}</strong>
+                      </div>
                       <p>{item.activity}</p>
                       {item.reason ? <p className={styles.routeReason}>{item.reason}</p> : null}
                     </div>
