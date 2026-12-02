@@ -11,6 +11,7 @@ import { AlertState, AppIcon } from "@/components/ui/Polished";
 import { prepareJourneyAfterSignIn } from "@/features/learning-workspace/journeySession";
 import { primeBackend } from "@/lib/apiClient";
 import { readOtpInputDigits } from "@/lib/otpInput";
+import { isValidDisplayName } from "@/lib/profile";
 import styles from "./auth-panel.module.css";
 
 const displayFont = localFont({
@@ -85,6 +86,19 @@ function getErrorMessage(error: unknown) {
   }
   if (signature.includes("auth/code-expired")) {
     return "That code has expired. Send a new one and try again.";
+  }
+  if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(signature)) {
+    return "The email or password didn’t match. Check your details or reset your password.";
+  }
+  if (signature === "auth/email-already-in-use") {
+    return "If you already have an account with this email, sign in or reset your password.";
+  }
+  if (signature === "auth/weak-password" || signature === "auth/password-does-not-meet-requirements") {
+    return "Choose a longer password with a mix of letters, numbers, and symbols.";
+  }
+  if (signature === "auth/invalid-email") return "Enter a valid email address.";
+  if (signature === "auth/operation-not-allowed") {
+    return "Email sign-in is currently unavailable. You can still sign in with Google or phone.";
   }
   return "Sign-in didn't go through. Please try again.";
 }
@@ -198,6 +212,14 @@ export default function LoginPage() {
     authError: authSetupError,
     authStartupMessage,
     loginWithGoogle,
+    authLoading,
+    pendingEmailVerification,
+    registerWithEmail,
+    loginWithEmail,
+    resetPassword,
+    resendEmailVerification,
+    checkEmailVerification,
+    logout,
     sendPhoneOtp,
     verifyPhoneOtp,
     sessionExpired,
@@ -210,6 +232,12 @@ export default function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [usePhone, setUsePhone] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
+  const [useEmail, setUseEmail] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailStatus, setEmailStatus] = useState("");
+  const [emailAddress, setEmailAddress] = useState("");
+  const [fullName, setFullName] = useState("");
   const [authError, setAuthError] = useState("");
   const [sendingOtp, setSendingOtp] = useState(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
@@ -219,11 +247,16 @@ export default function LoginPage() {
   const otpInputRef = useRef<HTMLInputElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
   const phoneChoiceRef = useRef<HTMLButtonElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const emailChoiceRef = useRef<HTMLButtonElement>(null);
   const restorePhoneChoice = useRef(false);
 
   const formattedPhone = useMemo(() => normalizePhoneNumber(phoneNumber), [phoneNumber]);
   const signInBlocked = Boolean(authSetupError);
   const granted = Boolean(user && !signInBlocked && !sessionExpired);
+  const signupPanel = creatingAccount || Boolean(pendingEmailVerification);
+  const emailForm = creatingAccount || useEmail;
   const signedInUserId = granted ? user?.uid : undefined;
   const visibleAuthError =
     authSetupError ||
@@ -263,6 +296,12 @@ export default function LoginPage() {
       phoneChoiceRef.current?.focus();
     }
   }, [otpSent, usePhone]);
+
+  useEffect(() => {
+    if (pendingEmailVerification) return;
+    if (creatingAccount) nameInputRef.current?.focus();
+    else if (useEmail) emailInputRef.current?.focus();
+  }, [creatingAccount, pendingEmailVerification, resettingPassword, useEmail]);
 
   const handleGoogleLogin = async () => {
     setAuthError("");
@@ -342,6 +381,78 @@ export default function LoginPage() {
       setUsePhone(false);
     }
   };
+
+  const changeEmailView = (view: "signup" | "email" | "reset" | "methods") => {
+    setAuthError("");
+    setEmailStatus("");
+    setCreatingAccount(view === "signup");
+    setUseEmail(view === "email" || view === "reset");
+    setResettingPassword(view === "reset");
+  };
+
+  const handleEmailSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (emailBusy || authLoading || signInBlocked) return;
+    const password = String(new FormData(event.currentTarget).get("password") ?? "");
+    const displayName = fullName.trim().replace(/\s+/g, " ");
+    setAuthError("");
+    setEmailStatus("");
+    if (creatingAccount && !isValidDisplayName(displayName)) {
+      setAuthError("Enter your full name using 2 to 80 characters.");
+      nameInputRef.current?.focus();
+      return;
+    }
+    setEmailBusy(true);
+    try {
+      if (resettingPassword) {
+        await resetPassword(emailAddress.trim());
+        setEmailStatus("If this email is registered, a password reset link is on its way.");
+      } else if (creatingAccount) {
+        await registerWithEmail(emailAddress.trim(), password, displayName);
+        setEmailStatus("Verification email sent.");
+      } else {
+        await loginWithEmail(emailAddress.trim(), password);
+      }
+    } catch (error) {
+      setAuthError(getErrorMessage(error));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const handleVerification = async (action: "check" | "resend" | "exit") => {
+    if (emailBusy) return;
+    setEmailBusy(true);
+    setAuthError("");
+    setEmailStatus("");
+    try {
+      if (action === "check") {
+        if (!await checkEmailVerification()) {
+          setAuthError("Your email is still unverified. Open the link in your inbox, then check again.");
+        }
+      } else if (action === "resend") {
+        const name = creatingAccount && emailAddress.trim().toLowerCase() === pendingEmailVerification.toLowerCase()
+          ? fullName.trim().replace(/\s+/g, " ")
+          : undefined;
+        await resendEmailVerification(name);
+        setEmailStatus("Verification email sent.");
+      } else {
+        await logout();
+        setFullName("");
+        setEmailAddress("");
+        changeEmailView("methods");
+      }
+    } catch (error) {
+      setAuthError(getErrorMessage(error));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const emailTitle = pendingEmailVerification ? "Verify your email"
+    : creatingAccount ? "Create account"
+    : resettingPassword ? "Reset password" : "Sign in with email";
+  const emailDisabled = signInBlocked || authLoading || emailBusy;
 
   return (
     <div className="auth-scene auth-scene-final flex min-h-[100dvh] flex-col antialiased">
@@ -428,7 +539,7 @@ export default function LoginPage() {
           )}
 
           <div
-            data-auth-mode={granted ? undefined : creatingAccount ? "signup" : "signin"}
+            data-auth-mode={granted ? undefined : signupPanel ? "signup" : "signin"}
             data-auth-step={granted ? "complete" : otpSent ? "code" : usePhone ? "phone" : "methods"}
             className={cn(
               "mt-7 w-full text-left",
@@ -456,22 +567,84 @@ export default function LoginPage() {
               <section className={styles.controls} aria-labelledby="auth-panel-title">
                 <div className={styles.heading}>
                   <h2 id="auth-panel-title" className="auth-panel-heading text-lg font-extrabold tracking-normal" aria-live="polite">
-                    {usePhone
+                    {pendingEmailVerification || emailForm ? emailTitle : usePhone
                       ? otpSent ? "Enter your verification code" : "Continue with your phone"
-                      : creatingAccount ? "Create account" : "Sign in"}
+                      : "Sign in"}
                   </h2>
                   <p className="auth-panel-subtitle mt-1.5 text-xs leading-5">
-                    {usePhone
+                    {pendingEmailVerification
+                      ? <>Open the verification link sent to <strong className={styles.emailAddress}>{pendingEmailVerification}</strong>, then return here.</>
+                      : usePhone
                       ? otpSent
                         ? `We sent a 6-digit code to ${formattedPhone}.`
                         : "We will text you a secure one-time code."
                       : creatingAccount
-                        ? "Verify with Google or your phone to set up your account."
-                        : "Sign in with Google or a one-time phone code."}
+                        ? "Use an email address you can access."
+                        : resettingPassword
+                          ? "Enter the email you use for AgentifyAI."
+                          : useEmail ? "Enter your email and password."
+                            : "Sign in with Google or a one-time phone code."}
                   </p>
                 </div>
 
-                {!usePhone ? (
+                {pendingEmailVerification ? (
+                  <div className={styles.emailFields}>
+                    <button type="button" className={`auth-primary ${styles.emailSubmit}`} disabled={emailBusy}
+                      aria-busy={emailBusy} onClick={() => void handleVerification("check")}>
+                      I’ve verified my email
+                    </button>
+                    <button type="button" className={styles.switchAction} disabled={emailBusy}
+                      onClick={() => void handleVerification("resend")}>
+                      Resend verification email
+                    </button>
+                    <button type="button" className={styles.switchAction} disabled={emailBusy}
+                      onClick={() => void handleVerification("exit")}>
+                      Use a different account
+                    </button>
+                  </div>
+                ) : emailForm ? (
+                  <form method="post" className={styles.emailFields} onSubmit={handleEmailSubmit}>
+                    {creatingAccount && (
+                      <label>
+                        Full name
+                        <input ref={nameInputRef} className="auth-field" name="name" autoComplete="name"
+                          required maxLength={80} value={fullName} onChange={(event) => setFullName(event.target.value)} />
+                      </label>
+                    )}
+                    <label>
+                      Email address
+                      <input ref={emailInputRef} className="auth-field" name="email" type="email"
+                        autoComplete={creatingAccount || resettingPassword ? "email" : "username"}
+                        spellCheck={false} required value={emailAddress} onChange={(event) => setEmailAddress(event.target.value)} />
+                    </label>
+                    {!resettingPassword && (
+                      <label>
+                        Password
+                        <input className="auth-field" name="password" type="password" required
+                          autoComplete={creatingAccount ? "new-password" : "current-password"}
+                          minLength={creatingAccount ? 8 : undefined} maxLength={4096}
+                          aria-describedby={creatingAccount ? "signup-password-hint" : undefined} />
+                      </label>
+                    )}
+                    {creatingAccount && <small id="signup-password-hint">Use at least 8 characters.</small>}
+                    <button type="submit" className={`auth-primary ${styles.emailSubmit}`} disabled={emailDisabled} aria-busy={emailBusy}>
+                      {emailBusy ? "Please wait…" : creatingAccount ? "Create account"
+                        : resettingPassword ? "Send reset link" : "Sign in"}
+                    </button>
+                    {useEmail && !resettingPassword && (
+                      <button type="button" className={styles.switchAction} disabled={emailBusy}
+                        onClick={() => changeEmailView("reset")}>
+                        Forgot your password?
+                      </button>
+                    )}
+                    {resettingPassword && (
+                      <button type="button" className={styles.switchAction} disabled={emailBusy}
+                        onClick={() => changeEmailView("email")}>
+                        Back to email sign-in
+                      </button>
+                    )}
+                  </form>
+                ) : !usePhone ? (
                   <div className="auth-step-fields space-y-3.5">
                     <button
                       type="button"
@@ -504,6 +677,10 @@ export default function LoginPage() {
                     >
                       <AppIcon name="send" className="h-4 w-4" />
                       Continue with phone
+                    </button>
+                    <button type="button" ref={emailChoiceRef} className={`${styles.switchAction} ${styles.emailChoice}`}
+                      disabled={googleBusy || signInBlocked} onClick={() => changeEmailView("email")}>
+                      Sign in with email
                     </button>
                   </div>
                 ) : (
@@ -580,15 +757,19 @@ export default function LoginPage() {
                     <AlertState message={visibleAuthError} />
                   </div>
                 ) : null}
+                {emailStatus && <p className={styles.emailStatus} role="status">{emailStatus}</p>}
 
                 <div id="recaptcha-container" />
 
-                {!usePhone ? (
+                {!usePhone && !pendingEmailVerification ? (
                   <p className={styles.switchPrompt}>
-                    {creatingAccount ? "Already have an account?" : "New to AgentifyAI?"}{" "}
-                    <button type="button" className={styles.switchAction} disabled={googleBusy}
-                      onClick={() => { setAuthError(""); setCreatingAccount((current) => !current); }}>
-                      {creatingAccount ? "Sign in" : "Create account"}
+                    {!useEmail && (creatingAccount ? "Already have an account? " : "New to AgentifyAI? ")}
+                    <button type="button" className={styles.switchAction} disabled={googleBusy || emailBusy}
+                      onClick={() => {
+                        changeEmailView(emailForm ? "methods" : "signup");
+                        if (useEmail) requestAnimationFrame(() => emailChoiceRef.current?.focus());
+                      }}>
+                      {creatingAccount ? "Sign in" : useEmail ? "Other sign-in methods" : "Create account"}
                     </button>
                   </p>
                 ) : null}
@@ -610,12 +791,12 @@ export default function LoginPage() {
               <>
                 <div className={styles.sheet} aria-hidden="true" />
                 <div className={styles.welcome}>
-                  <div key={creatingAccount ? "signup" : "signin"} className={styles.welcomeCopy}>
+                  <div key={signupPanel ? "signup" : "signin"} className={styles.welcomeCopy}>
                     <p className={cn(styles.welcomeTitle, displayFont.className)}>
-                      {creatingAccount ? <>Start your <em>learning journey.</em></> : <>Welcome <em>back.</em></>}
+                      {signupPanel ? <>Start your <em>learning journey.</em></> : <>Welcome <em>back.</em></>}
                     </p>
                     <p className={styles.welcomeDetail}>
-                      {creatingAccount
+                      {signupPanel
                         ? "Set up your study profile to get a plan for your class."
                         : "Pick up where you left off in your study workspace."}
                     </p>

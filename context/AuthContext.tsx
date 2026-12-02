@@ -16,12 +16,18 @@ import {
   type User,
   GoogleAuthProvider,
   RecaptchaVerifier,
+  createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updateProfile,
 } from "firebase/auth";
 import {
   FirebaseConfigError,
@@ -90,7 +96,13 @@ interface AuthContextType {
   claimsLoading: boolean;
   claims: Record<string, unknown>;
   profileError: string;
+  pendingEmailVerification: string;
   loginWithGoogle: () => Promise<void>;
+  registerWithEmail: (email: string, password: string, displayName: string) => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
+  resendEmailVerification: (displayName?: string) => Promise<void>;
+  checkEmailVerification: () => Promise<boolean>;
   sendPhoneOtp: (phoneNumber: string) => Promise<void>;
   verifyPhoneOtp: (otp: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -117,7 +129,13 @@ const AuthContext = createContext<AuthContextType>({
   claimsLoading: true,
   claims: {},
   profileError: "",
+  pendingEmailVerification: "",
   loginWithGoogle: async () => {},
+  registerWithEmail: async () => {},
+  loginWithEmail: async () => {},
+  resetPassword: async () => {},
+  resendEmailVerification: async () => {},
+  checkEmailVerification: async () => false,
   sendPhoneOtp: async () => {},
   verifyPhoneOtp: async () => {},
   logout: async () => {},
@@ -151,6 +169,19 @@ function getRecaptchaContainer() {
 
 function getProvider(user: User | null) {
   return user?.providerData?.[0]?.providerId ?? "unknown";
+}
+
+function hasPasswordProvider(user: User) {
+  return user.providerData.some(({ providerId }) => providerId === "password");
+}
+
+function requiresEmailVerification(user: User | null) {
+  return Boolean(user?.email && !user.emailVerified && hasPasswordProvider(user));
+}
+
+async function sendAccountVerification(account: User, displayName?: string) {
+  if (displayName && !account.displayName) await updateProfile(account, { displayName });
+  await sendEmailVerification(account, { url: new URL("/login", window.location.origin).href });
 }
 
 function hasAdminClaim(claims: Record<string, unknown>) {
@@ -287,6 +318,7 @@ function withIdentityDeadline<T>(request: Promise<T>) {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [pendingEmailVerification, setPendingEmailVerification] = useState("");
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState("");
   const [authStartupMessage, setAuthStartupMessage] = useState("");
@@ -334,7 +366,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let resumed = false;
       const pending = (async () => {
         try {
-          let token = await withIdentityDeadline(currentUser.getIdToken());
+          let token: string;
+          if (currentUser.emailVerified && hasPasswordProvider(currentUser)) {
+            const result = await withIdentityDeadline(currentUser.getIdTokenResult());
+            token = result.claims.email_verified === true
+              ? result.token
+              : await withIdentityDeadline(currentUser.getIdToken(true));
+          } else {
+            token = await withIdentityDeadline(currentUser.getIdToken());
+          }
           if (!isCurrent()) return null;
           if (cached) {
             // Only a current Firebase identity may use its own verified profile.
@@ -472,6 +512,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [requireAuthClient]);
 
+  const resendEmailVerification = useCallback(async (displayName?: string) => {
+    const account = requireAuthClient().currentUser;
+    if (!account || !requiresEmailVerification(account)) return;
+    await sendAccountVerification(account, displayName);
+  }, [requireAuthClient]);
+
+  const registerWithEmail = useCallback(async (email: string, password: string, displayName: string) => {
+    const { user: account } = await createUserWithEmailAndPassword(requireAuthClient(), email, password);
+    await sendAccountVerification(account, displayName);
+  }, [requireAuthClient]);
+
+  const loginWithEmail = useCallback(async (email: string, password: string) => {
+    await signInWithEmailAndPassword(requireAuthClient(), email, password);
+  }, [requireAuthClient]);
+
+  const resetPassword = useCallback(async (email: string) => {
+    try {
+      await sendPasswordResetEmail(requireAuthClient(), email, { url: new URL("/login", window.location.origin).href });
+    } catch (error) {
+      if (getFirebaseErrorCode(error) !== "auth/user-not-found") throw error;
+    }
+  }, [requireAuthClient]);
+
+  const connectStudyAccount = useCallback((account: User) => {
+    primeBackend(backendURL);
+    void Promise.allSettled([refreshClaims(), loadProfile(account), loadAdminAccess(account)]);
+  }, [backendURL, loadAdminAccess, loadProfile, refreshClaims]);
+
+  const checkEmailVerification = useCallback(async () => {
+    const authClient = requireAuthClient();
+    const account = authClient.currentUser;
+    if (!account) return false;
+    await reload(account);
+    if (!account.emailVerified || authClient.currentUser?.uid !== account.uid) return false;
+    await withIdentityDeadline(account.getIdToken(true));
+    if (authClient.currentUser?.uid !== account.uid) return false;
+    connectStudyAccount(account);
+    setPendingEmailVerification("");
+    return true;
+  }, [connectStudyAccount, requireAuthClient]);
+
   const getRecaptchaVerifier = useCallback(async () => {
     const authClient = requireAuthClient();
     if (!recaptchaVerifierRef.current) {
@@ -540,7 +621,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const getIdToken = useCallback(async (forceRefresh = false) => {
     const authClient = authRef.current;
-    if (!authClient?.currentUser) return null;
+    if (!authClient?.currentUser || requiresEmailVerification(authClient.currentUser)) return null;
     return authClient.currentUser.getIdToken(forceRefresh);
   }, []);
 
@@ -630,11 +711,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthStartupMessage(AUTH_BOOTSTRAP_TIMEOUT_MESSAGE);
     }, AUTH_BOOTSTRAP_TIMEOUT_MS);
 
-    const unsubscribe = onAuthStateChanged(authClient, async (currentUser) => {
+    const unsubscribe = onAuthStateChanged(authClient, (currentUser) => {
       authStateResolvedRef.current = true;
       clearTimeout(authStateTimeout);
       setAuthStartupMessage("");
       setUser(currentUser);
+      const emailPending = requiresEmailVerification(currentUser);
+      setPendingEmailVerification(emailPending ? currentUser?.email ?? "" : "");
       setAuthLoading(false);
       if (previousUser.current?.uid !== currentUser?.uid) {
         profileRequest.current?.controller.abort();
@@ -664,10 +747,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionExpired(false);
       setClaims({});
       setBackendAdminAccess(null);
-      setClaimsLoading(true);
-      setAdminAccessLoading(true);
-      primeBackend(backendURL);
-      await Promise.allSettled([refreshClaims(), loadProfile(currentUser), loadAdminAccess(currentUser)]);
+      if (emailPending) {
+        setProfileLoading(false);
+        setClaimsLoading(false);
+        setAdminAccessLoading(false);
+        return;
+      }
+      connectStudyAccount(currentUser);
     });
 
     return () => {
@@ -676,38 +762,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profileRequest.current?.controller.abort();
       profileRequest.current = null;
     };
-  }, [backendURL, loadAdminAccess, loadProfile, refreshClaims]);
+  }, [backendURL, connectStudyAccount]);
+
+  const authenticatedUser = pendingEmailVerification ? null : user;
 
   const { isAdmin, isFounderAdmin } = useMemo(
-    () => resolveAdminAuthorization(user, claims, backendAdminAccess),
-    [backendAdminAccess, claims, user],
+    () => resolveAdminAuthorization(authenticatedUser, claims, backendAdminAccess),
+    [authenticatedUser, backendAdminAccess, claims],
   );
   const role: AuthRole = isAdmin ? "admin" : "user";
   const loading = !authError && (authLoading || profileLoading);
   const authorizationLoading = claimsLoading || adminAccessLoading;
 
   const profile = useMemo<AuthProfile | null>(() => {
-    if (!user) return null;
+    if (!authenticatedUser) return null;
 
     return {
-      uid: user.uid,
+      uid: authenticatedUser.uid,
       role,
-      name: resolveDisplayName(accountProfile, user),
-      email: user.email ?? "",
-      phone: user.phoneNumber ?? "",
-      photoURL: user.photoURL ?? "",
-      provider: getProvider(user),
+      name: resolveDisplayName(accountProfile, authenticatedUser),
+      email: authenticatedUser.email ?? "",
+      phone: authenticatedUser.phoneNumber ?? "",
+      photoURL: authenticatedUser.photoURL ?? "",
+      provider: getProvider(authenticatedUser),
       classLevel: accountProfile?.class_level || "",
       onboardingCompleted: Boolean(accountProfile?.onboarding_completed),
     };
-  }, [accountProfile, role, user]);
+  }, [accountProfile, authenticatedUser, role]);
 
   const value = useMemo<AuthContextType>(
     () => ({
-      user,
+      user: authenticatedUser,
       profile,
       accountProfile,
-      userId: user?.uid ?? "",
+      userId: authenticatedUser?.uid ?? "",
       role,
       isAdmin,
       isFounderAdmin,
@@ -719,7 +807,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       claimsLoading: authorizationLoading,
       claims,
       profileError,
+      pendingEmailVerification,
       loginWithGoogle,
+      registerWithEmail,
+      loginWithEmail,
+      resetPassword,
+      resendEmailVerification,
+      checkEmailVerification,
       sendPhoneOtp,
       verifyPhoneOtp,
       logout,
@@ -730,7 +824,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       getAuthHeaders,
     }),
     [
-      user,
+      authenticatedUser,
       profile,
       accountProfile,
       role,
@@ -744,7 +838,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authorizationLoading,
       claims,
       profileError,
+      pendingEmailVerification,
       loginWithGoogle,
+      registerWithEmail,
+      loginWithEmail,
+      resetPassword,
+      resendEmailVerification,
+      checkEmailVerification,
       sendPhoneOtp,
       verifyPhoneOtp,
       logout,
