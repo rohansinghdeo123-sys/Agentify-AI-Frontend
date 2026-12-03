@@ -6,13 +6,13 @@ import Link from "next/link";
 import localFont from "next/font/local";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ThemeToggle from "@/components/ThemeToggle";
-import ChatThinkingLogo from "@/components/brand/ChatThinkingLogo";
 import { AlertState, AppIcon } from "@/components/ui/Polished";
 import { prepareJourneyAfterSignIn } from "@/features/learning-workspace/journeySession";
 import { primeBackend } from "@/lib/apiClient";
 import { readOtpInputDigits } from "@/lib/otpInput";
 import { isValidDisplayName } from "@/lib/profile";
 import styles from "./auth-panel.module.css";
+import { LoginBrand, LoginFeatures, LoginStudentBadge } from "./login-intro";
 
 const displayFont = localFont({
   src: [
@@ -480,22 +480,7 @@ export default function LoginPage() {
       <div className="auth-final-backdrop" aria-hidden="true" />
 
       <header className="auth-header-final flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6 lg:px-12">
-        <Link href="/" aria-label="AgentifyAI home" className="auth-brand-lockup group inline-flex items-center gap-3.5">
-          <ChatThinkingLogo
-            state="thinking"
-            size={46}
-            className="auth-brand-logo"
-            label="AgentifyAI"
-          />
-          <span className="leading-none">
-            <span className="auth-brand-name block text-xl font-extrabold tracking-normal">
-              Agentify<span>AI</span>
-            </span>
-            <span className="auth-brand-tagline mt-1.5 block text-[11px] font-semibold tracking-[0.02em]">
-              Your personal study agent
-            </span>
-          </span>
-        </Link>
+        <LoginBrand />
         <ThemeToggle compact />
       </header>
 
@@ -503,46 +488,13 @@ export default function LoginPage() {
         <section aria-label="Sign in to AgentifyAI" className="auth-hero flex w-full flex-col items-center text-center">
           {!granted ? (
             <>
-              <p className="auth-kicker inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em]">
-                <span aria-hidden="true" />
-                Built for focused students
-              </p>
+              <LoginStudentBadge />
               <h1 className={cn("auth-title mt-5 max-w-[13ch] text-[2.7rem] font-medium leading-[1.02] sm:text-[3.65rem]", displayFont.className)}>
                 Your personal AI agent <em>for school.</em>
               </h1>
               <p className="auth-lede mt-5 max-w-[38rem] text-[15px] leading-7 sm:text-[17px]">
                 Plan what to study, ask questions as you learn, and pick up where you left off.
               </p>
-
-              <ul className={cn("auth-proof-row mt-6 grid w-full max-w-[41rem] grid-cols-1 gap-2.5 sm:grid-cols-3", styles.proof)}>
-                {[
-                  {
-                    icon: "spark" as const,
-                    title: "Personal agent",
-                    detail: "Adapts to your pace",
-                  },
-                  {
-                    icon: "mission" as const,
-                    title: "Autonomous Mission",
-                    detail: "Plans your next step",
-                  },
-                  {
-                    icon: "book" as const,
-                    title: "Course-grounded",
-                    detail: "Explains what you study",
-                  },
-                ].map((item) => (
-                  <li key={item.title} className="auth-proof-item flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left">
-                    <span className="auth-proof-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
-                      <AppIcon name={item.icon} className="h-[1.05rem] w-[1.05rem]" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-bold leading-snug">{item.title}</span>
-                      <span className="mt-0.5 block text-[12px] font-medium leading-snug">{item.detail}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
             </>
           ) : (
             <>
@@ -835,12 +787,15 @@ export default function LoginPage() {
           </div>
 
           {!granted ? (
-            <p className={cn("auth-legal mt-5 text-[11px] leading-5", styles.legal)}>
-              By continuing, you agree to AgentifyAI&apos;s{" "}
-              <Link href="/terms" className="font-bold underline-offset-2 hover:underline">Terms</Link>
-              {" "}and{" "}
-              <Link href="/privacy" className="font-bold underline-offset-2 hover:underline">Privacy Policy</Link>.
-            </p>
+            <>
+              <LoginFeatures />
+              <p className={cn("auth-legal mt-5 text-[11px] leading-5", styles.legal)}>
+                By continuing, you agree to AgentifyAI&apos;s{" "}
+                <Link href="/terms" className="font-bold underline-offset-2 hover:underline">Terms</Link>
+                {" "}and{" "}
+                <Link href="/privacy" className="font-bold underline-offset-2 hover:underline">Privacy Policy</Link>.
+              </p>
+            </>
           ) : null}
         </section>
       </main>

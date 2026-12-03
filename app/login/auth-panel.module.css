@@ -263,10 +263,13 @@
   line-height: 1.5;
 }
 
-@media (max-width: 639px) {
-  .proof { order: 1; }
-  .legal { order: 2; }
+.legal { order: 2; }
 
+@media (min-width: 640px) {
+  .card { order: 1; }
+}
+
+@media (max-width: 639px) {
   .card {
     margin-top: 1rem;
     border-radius: 1.2rem;

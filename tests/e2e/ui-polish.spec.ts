@@ -91,6 +91,58 @@ test("login OTP slots and resend clock stay in sync with the phone flow", async 
 });
 
 for (const theme of ["light", "dark"] as const) {
+  test(`Login brand and feature previews work in ${theme}`, async ({ page, isMobile }, testInfo) => {
+    await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);
+    if (isMobile) await page.setViewportSize({ width: 320, height: 660 });
+    await page.goto("/login");
+    const brand = page.getByRole("link", { name: "AgentifyAI home" });
+    const letters = brand.locator('[style*="--letter-order"]');
+    await expect(letters).toHaveCount(10);
+    expect((await letters.allTextContents()).join("")).toBe("AgentifyAI");
+    await expect(letters.first()).toHaveCSS("animation-delay", "0.045s");
+    await expect(letters.last()).toHaveCSS("animation-delay", "0.54s");
+    await expect(letters.last()).toHaveCSS("opacity", "1");
+
+    const emblem = brand.locator('[data-state="thinking"]');
+    const emblemWrap = emblem.locator("..");
+    await expect(emblemWrap).toHaveCSS("animation-delay", "0.69s");
+    await expect(emblem.locator(".chat-logo-sweep")).toHaveCSS("animation-iteration-count", "1");
+    const beam = page.getByText("Built for focused students", { exact: true }).locator("svg");
+    await expect(beam).toHaveCSS("animation-delay", "1.04s");
+    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeEnabled();
+
+    const tiles = page.getByRole("region", { name: "How AgentifyAI helps you study" });
+    const personal = tiles.getByRole("button", { name: /^Personal agent/ });
+    const mission = tiles.getByRole("button", { name: /^Autonomous Mission/ });
+    const grounded = tiles.getByRole("button", { name: /^Course-grounded/ });
+    const preview = tiles.locator("#login-feature-preview");
+    await expect(tiles.getByRole("listitem").first()).toHaveCSS("animation-delay", "0.91s");
+    await expect(tiles.getByRole("listitem").last()).toHaveCSS("animation-delay", "1.07s");
+    await personal.focus();
+    await expect(personal).toHaveCSS("outline-style", "solid");
+    await personal.press("Enter");
+    await expect(personal).toBeFocused();
+    await expect(personal).toHaveAttribute("aria-expanded", "true");
+    await expect(preview).toContainText("Think of a mole like a dozen.");
+    if (isMobile) await mission.tap();
+    else await mission.click();
+    await expect(personal).toHaveAttribute("aria-expanded", "false");
+    await expect(preview).toContainText("With 30 minutes for Chemistry");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(letters.first()).toHaveCSS("animation-name", "none");
+    await expect(emblemWrap).toHaveCSS("animation-name", "none");
+    await expect(beam).toHaveCSS("animation-name", "none");
+    await expect(tiles.getByRole("listitem").last()).toHaveCSS("animation-name", "none");
+    await grounded.press("Space");
+    await expect(mission).toHaveAttribute("aria-expanded", "false");
+    await expect(preview).toContainText("1.00 mol.");
+    await page.screenshot({ path: testInfo.outputPath(`login-feature-${theme}.png`), fullPage: true });
+    await grounded.press("Space");
+    await expect(grounded).toHaveAttribute("aria-expanded", "false");
+    await expect(preview).toBeEmpty();
+  });
+
   test(`Sign-in options and email account creation fit in ${theme}`, async ({ page, isMobile }, testInfo) => {
     await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);
     if (isMobile) await page.setViewportSize({ width: 320, height: 660 });

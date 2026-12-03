@@ -1,0 +1,169 @@
+.brand {
+  --letter-step: 55ms;
+  --logo-delay: 690ms;
+  --logo-sweep-frame: chat-logo-sweep;
+  --intro-ease: cubic-bezier(.2, .7, .22, 1);
+}
+
+.mark { display: inline-flex; }
+
+.wordmark {
+  color: var(--auth-final-ink);
+  white-space: nowrap;
+}
+
+.letter {
+  position: relative;
+  display: inline-block;
+}
+
+.accent { color: var(--ds-accent-teal); }
+
+.brand :global(.auth-brand-logo.chat-thinking-logo.is-thinking .chat-logo-sweep) { animation: none; }
+
+.badge { position: relative; }
+
+.badgeBeam {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.featureSlot {
+  --tile-delay: 910ms;
+  min-width: 0;
+}
+
+.featureSlot:nth-child(2) { --tile-delay: 990ms; }
+.featureSlot:nth-child(3) { --tile-delay: 1070ms; }
+
+.featureButton {
+  position: relative;
+  cursor: pointer;
+}
+
+.featureSlot .featureButton:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  transform: none;
+  border-color: var(--ds-accent-teal);
+  background: var(--auth-final-soft-surface);
+}
+
+.featureButton:focus-visible {
+  outline: 2px solid var(--ds-accent-teal);
+  outline-offset: 3px;
+}
+
+.featureButton::after {
+  content: "";
+  position: absolute;
+  inset-block-start: .5rem;
+  inset-inline-end: .55rem;
+  width: .34rem;
+  height: .34rem;
+  border: solid var(--ds-accent-teal);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+
+.featureButton[aria-expanded="true"]::after { rotate: 225deg; }
+
+.preview {
+  margin-top: .55rem;
+  padding: .55rem .8rem;
+  border: 1px solid var(--auth-final-line);
+  border-inline-start: 2px solid var(--ds-accent-teal);
+  border-radius: .7rem;
+  background: var(--auth-final-soft-surface);
+  color: var(--auth-final-muted);
+  font-size: .8rem;
+  line-height: 1.5;
+  text-align: start;
+}
+
+.preview strong {
+  display: block;
+  color: var(--auth-final-ink);
+}
+
+@media (max-width: 639px) {
+  .wordmark { font-size: 1.08rem; }
+  .features { order: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(html:not([data-motion="reduced"])) .letter {
+    --letter-delay: calc(45ms + var(--letter-order) * var(--letter-step));
+    animation: letter-arrive 140ms var(--intro-ease) var(--letter-delay) both;
+  }
+
+  :global(html:not([data-motion="reduced"])) .letter::after {
+    content: "";
+    position: absolute;
+    inset-block: .17em;
+    inset-inline-start: 100%;
+    width: 1.5px;
+    background: var(--ds-accent-teal);
+    animation: typing-caret var(--letter-step) step-end var(--letter-delay) both;
+  }
+
+  :global(html:not([data-motion="reduced"])) .mark {
+    animation: emblem-arrive 310ms var(--intro-ease) var(--logo-delay) both;
+  }
+
+  :global(html:not([data-motion="reduced"])) .brand :global(.auth-brand-logo.chat-thinking-logo.is-thinking .chat-logo-sweep) {
+    animation: var(--logo-sweep-frame) 740ms ease-out var(--logo-delay) both;
+  }
+
+  :global(html:not([data-motion="reduced"])) .badgeBeam {
+    animation: badge-trace 870ms ease-in-out 1040ms both;
+  }
+
+  :global(html:not([data-motion="reduced"])) .featureSlot {
+    animation: feature-arrive 300ms var(--intro-ease, ease-out) var(--tile-delay) both;
+  }
+
+  :global(html:not([data-motion="reduced"])) .featureButton {
+    transition: translate 170ms ease-out, border-color 160ms ease, background-color 160ms ease;
+  }
+
+  :global(html:not([data-motion="reduced"])) .featureButton:focus-visible { translate: 0 -2px; }
+
+  @media (hover: hover) {
+    :global(html:not([data-motion="reduced"])) .featureButton:hover { translate: 0 -2px; }
+  }
+
+  :global(html:not([data-motion="reduced"])) .featureButton:active { translate: 0 1px; }
+
+  :global(html:not([data-motion="reduced"])) .preview {
+    animation: feature-arrive 180ms ease-out both;
+  }
+}
+
+@keyframes letter-arrive {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes typing-caret {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes emblem-arrive {
+  from { opacity: 0; scale: .83; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes badge-trace {
+  0% { opacity: 0; stroke-dashoffset: 0; }
+  14%, 82% { opacity: 1; }
+  100% { opacity: 0; stroke-dashoffset: -100; }
+}
+
+@keyframes feature-arrive {
+  from { opacity: .55; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}
