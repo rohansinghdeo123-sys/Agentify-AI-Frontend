@@ -35,6 +35,61 @@ test("the day and night toggle slides, persists, and supports reduced motion", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
 
+test("login OTP slots and resend clock stay in sync with the phone flow", async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 660 });
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      grecaptcha: { render: () => 0, getResponse: () => "test-captcha", reset: () => undefined },
+    });
+  });
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  await page.route("https://identitytoolkit.googleapis.com/**", (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fulfill({ headers });
+    const endpoint = new URL(request.url()).pathname;
+    if (endpoint.endsWith("/recaptchaParams")) return route.fulfill({ headers, json: { recaptchaSiteKey: "test-key" } });
+    if (endpoint.endsWith("/recaptchaConfig")) return route.fulfill({ headers, json: {} });
+    if (endpoint.endsWith("/projects")) return route.fulfill({ headers, json: { authorizedDomains: ["127.0.0.1"] } });
+    if (endpoint.endsWith(":sendVerificationCode")) {
+      expect(request.postDataJSON()).toMatchObject({ phoneNumber: "+916000000001" });
+      return route.fulfill({ headers, json: { sessionInfo: "test-session" } });
+    }
+    if (endpoint.endsWith(":signInWithPhoneNumber")) {
+      expect(request.postDataJSON()).toMatchObject({ code: "123456", sessionInfo: "test-session" });
+      return route.fulfill({ headers, status: 400, json: { error: { message: "INVALID_CODE" } } });
+    }
+    return route.abort();
+  });
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Continue with phone" }).click();
+  await page.getByRole("textbox", { name: "Mobile number" }).fill("+916000000001");
+  await page.getByRole("button", { name: "Send code" }).click();
+
+  const slots = page.getByRole("group", { name: "6-digit verification code" }).getByRole("textbox");
+  await expect(slots).toHaveCount(6);
+  await expect(slots.first()).toBeFocused();
+  const first = (await slots.nth(0).boundingBox())!;
+  const third = (await slots.nth(2).boundingBox())!;
+  const fourth = (await slots.nth(3).boundingBox())!;
+  expect(fourth.x - third.x).toBeGreaterThan(third.x - first.x - third.width);
+
+  const resend = page.getByRole("button", { name: /Resend in \d+s/ });
+  await expect(resend).toBeDisabled();
+  const arc = resend.locator("circle[stroke-dasharray]");
+  const initialArc = await arc.getAttribute("stroke-dasharray");
+  await expect(arc).not.toHaveAttribute("stroke-dasharray", initialArc!);
+  await slots.first().evaluate((input) => {
+    const clipboard = new DataTransfer();
+    clipboard.setData("text", "123456");
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByText("That code didn't match. Check the SMS and try again.")).toBeVisible();
+  await expect(slots.first()).toHaveValue("1");
+  await expect(slots.last()).toHaveValue("6");
+  await page.getByRole("button", { name: "Change number" }).click();
+  await expect(page.getByRole("textbox", { name: "Mobile number" })).toBeFocused();
+});
+
 for (const theme of ["light", "dark"] as const) {
   test(`Sign-in options and email account creation fit in ${theme}`, async ({ page, isMobile }, testInfo) => {
     await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);
@@ -42,6 +97,12 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("/login");
     const signIn = page.getByRole("region", { name: "Sign in", exact: true });
     const startX = (await signIn.boundingBox())!.x;
+    const phoneBox = (await signIn.getByRole("button", { name: "Continue with phone" }).boundingBox())!;
+    expect(phoneBox.height).toBeGreaterThanOrEqual(44);
+    if (isMobile) {
+      expect(phoneBox.y + phoneBox.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+      expect((await page.getByText("Personal agent", { exact: true }).boundingBox())!.y).toBeGreaterThan(phoneBox.y);
+    }
     await expect(page.getByText("Welcome back.", { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`split-signin-${theme}.png`), fullPage: true, animations: "disabled" });
     const switchMode = signIn.getByRole("button", { name: "Create account", exact: true });
@@ -51,7 +112,16 @@ for (const theme of ["light", "dark"] as const) {
     const create = page.getByRole("region", { name: "Create account", exact: true });
     await expect(create.getByRole("textbox", { name: "Full name" })).toBeFocused();
     await expect(create.getByRole("textbox", { name: "Email address" })).toBeEditable();
-    await expect(create.getByLabel("Password", { exact: true })).toHaveAttribute("autocomplete", "new-password");
+    const password = create.getByLabel("Password", { exact: true });
+    await expect(password).toHaveAttribute("autocomplete", "new-password");
+    await expect(password).toHaveAttribute("type", "password");
+    await password.fill("synthetic-password");
+    await create.getByRole("button", { name: "Show password" }).press("Space");
+    await expect(password).toHaveAttribute("type", "text");
+    await create.getByRole("button", { name: "Hide password" }).press("Enter");
+    await expect(password).toHaveAttribute("type", "password");
+    await expect(password).toHaveValue("synthetic-password");
+    await password.clear();
     if (isMobile) {
       expect((await create.boundingBox())!.x).toBeCloseTo(startX, 0);
     } else {

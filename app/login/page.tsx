@@ -105,6 +105,27 @@ function getErrorMessage(error: unknown) {
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
+function PasswordField({ creatingAccount }: { creatingAccount: boolean }) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className={styles.emailField}>
+      <label htmlFor="login-password">Password</label>
+      <div className={styles.passwordControl}>
+        <input id="login-password" className="auth-field" name="password" type={visible ? "text" : "password"}
+          required autoComplete={creatingAccount ? "new-password" : "current-password"}
+          spellCheck={false} autoCapitalize="off" autoCorrect="off"
+          minLength={creatingAccount ? 8 : undefined} maxLength={4096}
+          aria-describedby={creatingAccount ? "signup-password-hint" : undefined} />
+        <button type="button" className={styles.passwordToggle} aria-controls="login-password"
+          aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)}>
+          {visible ? "Hide" : "Show"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ─── Segmented one-time-code input ──────────────────────────────────────────
 function OtpBoxes({
   value,
@@ -175,7 +196,7 @@ function OtpBoxes({
   };
 
   return (
-    <div className="auth-otp-group" role="group" aria-label="6-digit verification code">
+    <div className={cn("auth-otp-group", styles.otpGroup)} role="group" aria-label="6-digit verification code">
       {chars.map((char, index) => (
         <input
           key={index}
@@ -493,7 +514,7 @@ export default function LoginPage() {
                 Plan what to study, ask questions as you learn, and pick up where you left off.
               </p>
 
-              <ul className="auth-proof-row mt-6 grid w-full max-w-[41rem] grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <ul className={cn("auth-proof-row mt-6 grid w-full max-w-[41rem] grid-cols-1 gap-2.5 sm:grid-cols-3", styles.proof)}>
                 {[
                   {
                     icon: "spark" as const,
@@ -558,7 +579,7 @@ export default function LoginPage() {
                 <p className="mt-1 text-xs leading-5 text-[var(--agentify-muted-text)]">
                   Connecting to your saved study profile.
                 </p>
-                <div className="mx-auto mt-5 w-full max-w-[13rem] space-y-2">
+                <div className="mx-auto mt-5 w-full max-w-[13rem] space-y-2" aria-hidden="true">
                   <span className="polished-skeleton block h-2.5 w-full rounded-full" />
                   <span className="polished-skeleton mx-auto block h-2.5 w-3/4 rounded-full" />
                 </div>
@@ -589,7 +610,7 @@ export default function LoginPage() {
 
                 {pendingEmailVerification ? (
                   <div className={styles.emailFields}>
-                    <button type="button" className={`auth-primary ${styles.emailSubmit}`} disabled={emailBusy}
+                    <button type="button" className={cn("auth-primary", styles.action, styles.emailSubmit)} disabled={emailBusy}
                       aria-busy={emailBusy} onClick={() => void handleVerification("check")}>
                       I’ve verified my email
                     </button>
@@ -617,17 +638,10 @@ export default function LoginPage() {
                         autoComplete={creatingAccount || resettingPassword ? "email" : "username"}
                         spellCheck={false} required value={emailAddress} onChange={(event) => setEmailAddress(event.target.value)} />
                     </label>
-                    {!resettingPassword && (
-                      <label>
-                        Password
-                        <input className="auth-field" name="password" type="password" required
-                          autoComplete={creatingAccount ? "new-password" : "current-password"}
-                          minLength={creatingAccount ? 8 : undefined} maxLength={4096}
-                          aria-describedby={creatingAccount ? "signup-password-hint" : undefined} />
-                      </label>
-                    )}
+                    {!resettingPassword && <PasswordField creatingAccount={creatingAccount} />}
                     {creatingAccount && <small id="signup-password-hint">Use at least 8 characters.</small>}
-                    <button type="submit" className={`auth-primary ${styles.emailSubmit}`} disabled={emailDisabled} aria-busy={emailBusy}>
+                    <button type="submit" className={cn("auth-primary", styles.action, styles.emailSubmit)} disabled={emailDisabled} aria-busy={emailBusy}>
+                      {emailBusy && <span className={styles.busyIndicator} aria-hidden="true" />}
                       {emailBusy ? "Please wait…" : creatingAccount ? "Create account"
                         : resettingPassword ? "Send reset link" : "Sign in"}
                     </button>
@@ -645,13 +659,13 @@ export default function LoginPage() {
                     )}
                   </form>
                 ) : !usePhone ? (
-                  <div className="auth-step-fields space-y-3.5">
+                  <div className={cn("auth-step-fields", styles.methods)}>
                     <button
                       type="button"
                       onClick={handleGoogleLogin}
                       disabled={googleBusy || signInBlocked}
                       aria-busy={googleBusy}
-                      className="auth-google flex min-h-[3.35rem] w-full items-center justify-center gap-3 rounded-2xl px-5 text-[0.95rem] font-semibold"
+                      className={cn("auth-google flex w-full items-center justify-center gap-3 text-[0.95rem] font-semibold", styles.action)}
                     >
                       {googleBusy ? (
                         <span className="auth-spinner" aria-hidden="true" />
@@ -673,7 +687,7 @@ export default function LoginPage() {
                       ref={phoneChoiceRef}
                       onClick={() => setUsePhone(true)}
                       disabled={googleBusy || signInBlocked}
-                      className="auth-secondary flex min-h-[3.15rem] w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold"
+                      className={cn("auth-secondary flex w-full items-center justify-center gap-2 text-sm font-semibold", styles.action)}
                     >
                       <AppIcon name="send" className="h-4 w-4" />
                       Continue with phone
@@ -684,7 +698,7 @@ export default function LoginPage() {
                     </button>
                   </div>
                 ) : (
-                  <form className="auth-step-fields space-y-3" onSubmit={handlePhoneSubmit} noValidate>
+                  <form className={cn("auth-step-fields", styles.phoneFields)} onSubmit={handlePhoneSubmit} noValidate>
                     {!otpSent ? (
                       <label className="block" htmlFor="login-phone-number">
                         <span className="mb-1.5 block text-xs font-semibold text-[var(--agentify-muted-text)]">
@@ -704,7 +718,7 @@ export default function LoginPage() {
                           aria-label="Mobile number"
                           aria-invalid={Boolean(visibleAuthError) || undefined}
                           aria-describedby={visibleAuthError ? "login-auth-error" : undefined}
-                          className="auth-field w-full rounded-2xl px-4 py-3.5 text-base font-medium outline-none transition"
+                          className="auth-field"
                         />
                       </label>
                     ) : (
@@ -722,8 +736,9 @@ export default function LoginPage() {
                       type="submit"
                       disabled={sendingOtp || verifyingOtp || signInBlocked}
                       aria-busy={sendingOtp || verifyingOtp}
-                      className="auth-primary flex min-h-[3.35rem] w-full items-center justify-center gap-2 rounded-2xl px-5 text-[0.95rem] font-semibold"
+                      className={cn("auth-primary flex w-full items-center justify-center gap-2 text-[0.95rem] font-semibold", styles.action)}
                     >
+                      {(sendingOtp || verifyingOtp) && <span className={styles.busyIndicator} aria-hidden="true" />}
                       {otpSent
                         ? verifyingOtp
                           ? "Verifying..."
@@ -735,7 +750,7 @@ export default function LoginPage() {
                     </button>
 
                     <div className="flex flex-wrap items-center justify-between gap-x-2">
-                      <button type="button" onClick={handleBack} disabled={sendingOtp || verifyingOtp} className="auth-ghost min-h-11 px-3 py-2 text-sm font-semibold">
+                      <button type="button" onClick={handleBack} disabled={sendingOtp || verifyingOtp} className={cn("auth-ghost px-2 py-2 text-sm font-semibold", styles.textAction)}>
                         {otpSent ? "Change number" : "Back"}
                       </button>
                       {otpSent ? (
@@ -743,8 +758,16 @@ export default function LoginPage() {
                           type="button"
                           onClick={handleSendOtp}
                           disabled={resendIn > 0 || sendingOtp || verifyingOtp || signInBlocked}
-                          className="auth-ghost min-h-11 px-3 py-2 text-sm font-semibold"
+                          className={cn("auth-ghost px-2 py-2 text-sm font-semibold", styles.textAction, styles.resend)}
                         >
+                          {resendIn > 0 && (
+                            <svg className={styles.resendClock} viewBox="0 0 24 24" aria-hidden="true">
+                              <circle cx="12" cy="12" r="9" opacity=".3" />
+                              <circle cx="12" cy="12" r="9" pathLength={RESEND_COOLDOWN_SECONDS}
+                                strokeDasharray={`${resendIn} ${RESEND_COOLDOWN_SECONDS}`} transform="rotate(-90 12 12)" />
+                              <path d="M12 7v5l3 2" />
+                            </svg>
+                          )}
                           {resendIn > 0 ? `Resend in ${resendIn}s` : sendingOtp ? "Sending..." : "Resend code"}
                         </button>
                       ) : null}
@@ -757,7 +780,12 @@ export default function LoginPage() {
                     <AlertState message={visibleAuthError} />
                   </div>
                 ) : null}
-                {emailStatus && <p className={styles.emailStatus} role="status">{emailStatus}</p>}
+                {emailStatus && (
+                  <p className={styles.emailStatus} role="status">
+                    <AppIcon name="check" className="mt-0.5 shrink-0" />
+                    {emailStatus}
+                  </p>
+                )}
 
                 <div id="recaptcha-container" />
 
@@ -807,7 +835,7 @@ export default function LoginPage() {
           </div>
 
           {!granted ? (
-            <p className="auth-legal mt-5 text-[11px] leading-5">
+            <p className={cn("auth-legal mt-5 text-[11px] leading-5", styles.legal)}>
               By continuing, you agree to AgentifyAI&apos;s{" "}
               <Link href="/terms" className="font-bold underline-offset-2 hover:underline">Terms</Link>
               {" "}and{" "}
