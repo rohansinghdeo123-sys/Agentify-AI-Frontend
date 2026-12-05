@@ -1,3 +1,10 @@
+.loginLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
 .flight {
   position: fixed;
   z-index: 55;
@@ -9,7 +16,7 @@
 .sheet {
   position: absolute;
   inset: 0 auto auto 0;
-  width: 600%;
+  width: 700%;
   height: 600%;
   background: no-repeat left top / 100% 100%;
   will-change: transform;

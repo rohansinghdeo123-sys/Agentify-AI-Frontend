@@ -285,6 +285,7 @@ export function createAtlas(
   let openingOffCanvas = false;
   let bookAlreadyOpen = false;
   let revealBookOnFrame = false;
+  let entryFraming: { zoom: number; x: number; y: number } | undefined;
   let introStarts: { x: number; y: number }[] | null = null;
   let lastMotionFrame = 0;
   const motionQuality = { level: 0, slowFrames: 0, stableFrames: 0 };
@@ -332,6 +333,7 @@ export function createAtlas(
     const wick = T.MathUtils.smootherstep(progress, .16, .37);
     gutter.intensity = 12 + wick * (11 + 20 * Math.sin(Math.PI * light));
     if (!moveCamera) return;
+    applyEntryFraming(progress);
     const sweep = T.MathUtils.smootherstep(progress, .12, .96);
     const framing = atlasIntroFraming(elapsed, sweep);
     camera.position.lerpVectors(introEye, homeEye, sweep);
@@ -415,6 +417,7 @@ export function createAtlas(
       }
       if (revealBookOnFrame) {
         revealBookOnFrame = false;
+        surface.parentElement?.removeAttribute("data-book-arrival");
         journey.entryBook?.finishOpening();
       }
     } catch {
@@ -537,15 +540,24 @@ export function createAtlas(
     homeTarget.set(...framing.target);
     profileRise = framing.rise;
     const portrait = width / height <= .58;
+    const profileChanged = portrait !== (camera.aspect <= .58);
     air.setCloudPortrait(width / height < .8);
     distantCompass.visible = portrait;
     spine.group.scale.x = portrait ? 1.24 : 1;
     introEye.set(portrait ? -.5 : 1.05, portrait ? 6.2 : 7.35, portrait ? 20.6 : 24);
-    introTarget.x = width / height < 1 ? 3.3 : 2.65;
+    introTarget.x = (bookAlreadyOpen && introElapsed !== null ? portrait : width / height < 1) ? 3.3 : 2.65;
     camera.aspect = width / height;
     camera.fov = framing.fov;
     camera.updateProjectionMatrix();
-    if (openingOffCanvas && orientationChanged) journey.entryBook?.cancel();
+    if (openingOffCanvas) {
+      if (orientationChanged || profileChanged) {
+        clearEntryFraming();
+        journey.entryBook?.cancel();
+      } else {
+        frameEntryBook();
+        journey.entryBook?.align(bookBounds());
+      }
+    }
     coarse = matchMedia("(pointer: coarse)").matches || width < 900;
     resolution = 0;
     if (coarse && focusPass) {
@@ -605,10 +617,44 @@ export function createAtlas(
     };
   }
 
+  function clearEntryFraming() {
+    if (!entryFraming) return;
+    entryFraming = undefined;
+    camera.zoom = 1;
+    camera.clearViewOffset();
+  }
+
+  function applyEntryFraming(progress: number) {
+    if (!entryFraming) return;
+    const settle = T.MathUtils.smootherstep(progress, .10, .64);
+    if (settle === 1) {
+      clearEntryFraming();
+      return;
+    }
+    camera.zoom = T.MathUtils.lerp(entryFraming.zoom, 1, settle);
+    camera.setViewOffset(width, height, entryFraming.x * width * (1 - settle), entryFraming.y * height * (1 - settle), width, height);
+  }
+
+  function frameEntryBook() {
+    clearEntryFraming();
+    const rect = surface.getBoundingClientRect();
+    const bounds = bookBounds();
+    const portrait = camera.aspect <= .58;
+    // Keep the whole spread visible before blending into the world camera.
+    const zoom = Math.min(1, rect.width * (portrait ? .9 : .68) / bounds.width);
+    entryFraming = {
+      zoom,
+      x: ((bounds.left + bounds.width / 2 - rect.left) / rect.width - .5) * zoom,
+      y: ((bounds.top + bounds.height / 2 - rect.top) / rect.height - .5) * zoom - (portrait ? .16 : .18),
+    };
+    applyEntryFraming(0);
+  }
+
   function stopEntryOpening() {
     openingOffCanvas = false;
     revealBookOnFrame = false;
     spine.group.visible = true;
+    surface.parentElement?.removeAttribute("data-book-arrival");
     journey.entryBook?.cancel();
   }
 
@@ -616,16 +662,24 @@ export function createAtlas(
     const handoff = entryBook;
     entryBook = undefined;
     if (!handoff) return;
+    const portrait = camera.aspect <= .58;
+    const originalTargetX = introTarget.x;
+    introTarget.x = portrait ? 3.3 : 2.65;
+    applyIntro(0);
     spine.unfold(1, 1);
-    const opening = handoff.open(bookBounds(), ready);
+    frameEntryBook();
+    const opening = handoff.open(bookBounds(), ready, portrait ? "portrait" : "wide");
     if (!opening) {
-      spine.unfold(0, 0);
+      clearEntryFraming();
+      introTarget.x = originalTargetX;
+      applyIntro(0);
       handoff.align(bookBounds());
       return;
     }
     openingOffCanvas = true;
     bookAlreadyOpen = true;
     spine.group.visible = false;
+    surface.parentElement?.setAttribute("data-book-arrival", "");
     void opening.then(() => {
       if (!openingOffCanvas || disposed || paused) return;
       openingOffCanvas = false;
@@ -669,6 +723,7 @@ export function createAtlas(
     introRequested = false;
     if (introElapsed === null) return;
     if (openingOffCanvas || revealBookOnFrame) stopEntryOpening();
+    clearEntryFraming();
     introElapsed = null;
     introStarts = null;
     lastMotionFrame = 0;

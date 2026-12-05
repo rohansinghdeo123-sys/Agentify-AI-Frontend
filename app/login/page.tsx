@@ -550,7 +550,7 @@ export default function LoginPage() {
             </>
           )}
 
-          <div className={styles.stage} data-login-confirmed={showSignedIn || undefined}>
+          <div className={styles.stage} data-login-book-stage data-login-confirmed={showSignedIn || undefined}>
             <div
               inert={granted && !showSignedIn}
               data-auth-mode={showSignedIn ? undefined : signupPanel ? "signup" : "signin"}

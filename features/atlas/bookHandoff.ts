@@ -6,22 +6,27 @@ export type BookHandoff = {
   closed: Promise<void>;
   holdForAtlas: () => void;
   align: (destination: BookRectangle) => void;
-  open: (destination: BookRectangle, ready: Promise<boolean>) => Promise<void> | undefined;
+  open: (destination: BookRectangle, ready: Promise<boolean>, profile: OpeningProfile) => Promise<void> | undefined;
   reveal: () => void;
   finishOpening: () => void;
   cancel: () => void;
 };
 
 type Theme = "light" | "dark";
+type OpeningProfile = "wide" | "portrait";
 
 // The visible silhouettes within a frame of each rendered sheet.
-const upright = { left: .05299, top: .23748, width: .9264, height: .58071 };
-const shut = { left: .26791, top: .46011, width: .5947, height: .22171 };
-const atlasShut = { left: .52241, top: .64011, width: .46832, height: .3174 };
-const atlasOpen = { left: .02859, top: .60823, width: .95672, height: .38114 };
-const TILES = 6;
-const CLOSE_MS = 1120;
-const OPEN_MS = 1340;
+const upright = { left: .09677, top: .15577, width: .89564, height: .60192 };
+const shut = { left: .31973, top: .15, width: .463, height: .60673 };
+const openingBounds = {
+  wide: { closed: { left: .50688, top: .28683, width: .37309, height: .61561 }, open: { left: .00612, top: .50341, width: .94648, height: .28 } },
+  portrait: { closed: { left: .65288, top: .31066, width: .2133, height: .5255 }, open: { left: .00649, top: .48686, width: .98054, height: .50077 } },
+};
+const CLOSED_ASPECT = 488 / 631;
+const COLUMNS = 7;
+const ROWS = 6;
+const CLOSE_MS = 1280;
+const OPEN_MS = 1620;
 const ROUTE_LIMIT_MS = 4000;
 const ATLAS_LIMIT_MS = 12000;
 const EASE = "cubic-bezier(.22, .67, .22, 1)";
@@ -34,10 +39,10 @@ const theme = (): Theme => document.documentElement.dataset.theme === "dark" ? "
 const reduced = () => document.documentElement.dataset.motion === "reduced" ||
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function loadSprite(mode: Theme, pose: "shut" | "open") {
+function loadSprite(mode: Theme, pose: "bound" | OpeningProfile) {
   const image = new Image();
   const sprite: Sprite = { mode, image, decoded: false };
-  image.fetchPriority = pose === "shut" ? "low" : "auto";
+  image.fetchPriority = pose === "bound" ? "low" : "auto";
   image.src = `/atlas/entry-book-${pose}-${mode}.webp`;
   void image.decode().then(() => { sprite.decoded = true; }, () => {
     if (closeSprite === sprite) closeSprite = undefined;
@@ -48,7 +53,7 @@ function loadSprite(mode: Theme, pose: "shut" | "open") {
 export function preloadBookClose() {
   if (reduced() || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
   const mode = theme();
-  if (closeSprite?.mode !== mode) closeSprite = loadSprite(mode, "shut");
+  if (closeSprite?.mode !== mode) closeSprite = loadSprite(mode, "bound");
 }
 
 export function getBookHandoff() {
@@ -70,8 +75,8 @@ function silhouetteRect(frame: BookRectangle, silhouette: BookRectangle): BookRe
 
 // Move an already-rasterized sheet inside a fixed clip. The compositor can advance
 // the poses while the main thread processes route data or prepares the Atlas.
-const film = Array.from({ length: TILES * TILES }, (_, index) => ({
-  transform: `translate3d(${-100 * (index % TILES) / TILES}%, ${-100 * Math.floor(index / TILES) / TILES}%, 0)`,
+const film = Array.from({ length: COLUMNS * ROWS }, (_, index) => ({
+  transform: `translate3d(${-100 * (index % COLUMNS) / COLUMNS}%, ${-100 * Math.floor(index / COLUMNS) / ROWS}%, 0)`,
   easing: "steps(1, end)",
 }));
 
@@ -80,19 +85,30 @@ export function beginBookHandoff(source: HTMLElement) {
   const sprite = closeSprite?.mode === mode ? closeSprite : undefined;
   const host = window as HandoffWindow;
   if (host[HANDOFF_KEY] || reduced() || document.hidden || !sprite?.decoded || !Element.prototype.animate) return;
+  const stage = source.closest<HTMLElement>("[data-login-book-stage]");
+  const artwork = source.parentElement?.getBoundingClientRect();
   const { left, top, bottom, width, height } = source.getBoundingClientRect();
-  if (!width || !height) return;
+  if (!width || !height || !stage || !artwork) return;
 
+  const layer = document.createElement("div");
   const book = document.createElement("div");
   const sheet = document.createElement("div");
-  const opening = loadSprite(mode, "open");
+  const profile: OpeningProfile = window.innerWidth / window.innerHeight <= .58 ? "portrait" : "wide";
+  const opening = loadSprite(mode, profile);
+  layer.className = styles.loginLayer;
+  const inView = top < window.innerHeight && bottom > 0;
+  if (inView) {
+    const clip = [artwork.top, window.innerWidth - artwork.right, window.innerHeight - artwork.bottom, artwork.left];
+    layer.style.clipPath = `inset(${clip.map((value) => `${Math.max(0, value)}px`).join(" ")})`;
+  }
   book.className = styles.flight;
   sheet.className = styles.sheet;
   sheet.style.backgroundImage = `url("${sprite.image.src}")`;
   book.dataset.bookHandoff = "closing";
   book.setAttribute("aria-hidden", "true");
   book.append(sheet);
-  document.body.append(book);
+  layer.append(book);
+  stage.append(layer);
 
   let movement: Animation | undefined;
   let motion: Animation | undefined;
@@ -100,6 +116,8 @@ export function beginBookHandoff(source: HTMLElement) {
   let timeout = 0;
   let closeGuard = 0;
   let openingReserved = false;
+  let openingStarted = 0;
+  let docked = false;
   let fading = false;
   let resolveClosed!: () => void;
   const closed = new Promise<void>((resolve) => { resolveClosed = resolve; });
@@ -133,7 +151,17 @@ export function beginBookHandoff(source: HTMLElement) {
       cancel();
       return false;
     }
+    if (/^\/dashboard\/?$/.test(location.pathname)) dockClosedBook();
     return true;
+  }
+
+  function dockClosedBook() {
+    if (docked || openingReserved || book.dataset.bookHandoff !== "closed" || !book.isConnected) return;
+    docked = true;
+    const height = Math.min(window.innerHeight * .29, 290);
+    const width = height * CLOSED_ASPECT;
+    void moveTo(frameRect({ left: (window.innerWidth - width) / 2, top: window.innerHeight * .69 - height / 2, width, height }, shut), 320)
+      .catch(() => undefined);
   }
 
   function finishClose() {
@@ -141,7 +169,11 @@ export function beginBookHandoff(source: HTMLElement) {
     motion?.finish();
     book.dataset.bookHandoff = "closed";
     window.clearTimeout(closeGuard);
-    requestAnimationFrame(resolveClosed);
+    requestAnimationFrame(() => {
+      if (book.isConnected) document.body.append(book);
+      layer.remove();
+      resolveClosed();
+    });
   }
 
   function cancel() {
@@ -152,7 +184,9 @@ export function beginBookHandoff(source: HTMLElement) {
     movement?.cancel();
     motion?.cancel();
     book.remove();
+    layer.remove();
     source.style.visibility = "";
+    stage?.removeAttribute("data-book-exit");
     if (closeSprite === sprite) closeSprite = undefined;
     if (host[HANDOFF_KEY] === handoff) delete host[HANDOFF_KEY];
   }
@@ -169,30 +203,36 @@ export function beginBookHandoff(source: HTMLElement) {
     closed,
     holdForAtlas() {
       if (!book.isConnected || openingReserved) return;
+      dockClosedBook();
       window.clearTimeout(timeout);
       timeout = window.setTimeout(cancel, Math.max(0, ATLAS_LIMIT_MS - (performance.now() - started)));
     },
     align(destination) {
       if (book.isConnected && destination.width > 0 && destination.height > 0) {
-        void moveTo(frameRect(destination, shut), 170).catch(() => undefined);
+        const silhouette = openingStarted ? openingBounds[profile].open : shut;
+        const duration = openingStarted ? Math.max(0, OPEN_MS - (performance.now() - openingStarted)) : 170;
+        void moveTo(frameRect(destination, silhouette), duration).catch(() => undefined);
       }
     },
-    open(destination, ready) {
-      if (!book.isConnected || !opening.decoded || book.dataset.bookHandoff !== "closed" ||
+    open(destination, ready, atlasProfile) {
+      if (!book.isConnected || profile !== atlasProfile || !opening.decoded || book.dataset.bookHandoff !== "closed" ||
         destination.width <= 0 || destination.height <= 0) return;
       openingReserved = true;
       return (async () => {
         if (!await ready || !book.isConnected) { cancel(); return; }
         window.clearTimeout(timeout);
         timeout = window.setTimeout(cancel, OPEN_MS + 1500);
-        // Align the closed pose with the pre-rendered opening before switching sheets.
-        const openFrame = frameRect(destination, atlasOpen);
-        await moveTo(frameRect(silhouetteRect(openFrame, atlasShut), shut), 205);
-        if (!book.isConnected) return;
-        place(openFrame);
+        // Start the opening sheet at the currently visible cover. Align the final
+        // spread with the live camera throughout the motion, without a second dock.
+        const bounds = openingBounds[profile];
+        const cover = silhouetteRect(book.getBoundingClientRect(), shut);
+        movement?.cancel();
+        place(frameRect(cover, bounds.closed));
         sheet.style.backgroundImage = `url("${opening.image.src}")`;
         book.dataset.bookHandoff = "opening";
         book.dataset.bookPlayback = "composited";
+        openingStarted = performance.now();
+        handoff.align(destination);
         await play(OPEN_MS);
       })().catch(cancel);
     },
@@ -205,9 +245,9 @@ export function beginBookHandoff(source: HTMLElement) {
   };
   host[HANDOFF_KEY] = handoff;
 
-  const inView = top >= 0 && bottom <= window.innerHeight;
   const start = { width, height, left: inView ? left : (window.innerWidth - width) / 2, top: inView ? top : window.innerHeight * .18 };
   place(frameRect(start, upright));
+  stage.dataset.bookExit = "";
   source.style.visibility = "hidden";
   void play(CLOSE_MS).then(finishClose, cancel);
   closeGuard = window.setTimeout(finishClose, CLOSE_MS + 180);

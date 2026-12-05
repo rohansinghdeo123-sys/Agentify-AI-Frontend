@@ -143,7 +143,7 @@ test("a returning email user can request a reset and sign in", async ({ page, is
     });
   });
   if (isMobile) await page.emulateMedia({ reducedMotion: "reduce" });
-  else await page.route("**/atlas/entry-book-shut-*.webp", (route) => route.abort());
+  else await page.route("**/atlas/entry-book-bound-*.webp", (route) => route.abort());
   await page.goto("/login");
   await page.getByRole("button", { name: "Sign in with email" }).click();
   const emailInput = page.getByLabel("Email address");
@@ -189,7 +189,10 @@ test.describe("login book handoff", () => {
         for (const record of records) {
           if (record.type === "attributes" && record.target instanceof HTMLElement) remember(record.target);
           for (const node of record.addedNodes) {
-            if (node instanceof HTMLElement) remember(node);
+            if (!(node instanceof HTMLElement)) continue;
+            remember(node);
+            const book = node.querySelector<HTMLElement>("[data-book-handoff]");
+            if (book) remember(book);
           }
           for (const node of record.removedNodes) {
             if (node instanceof HTMLElement && node.dataset.bookPlayback && openingStarted !== undefined) {
@@ -202,21 +205,25 @@ test.describe("login book handoff", () => {
       });
       observer.observe(document, { childList: true, subtree: true, attributeFilter: ["data-book-handoff", "data-book-playback"] });
     }, theme);
-    const sprite = page.waitForResponse((response) => response.url().endsWith(`/atlas/entry-book-shut-${theme}.webp`) && response.ok());
+    const sprite = page.waitForResponse((response) => response.url().endsWith(`/atlas/entry-book-bound-${theme}.webp`) && response.ok());
     await page.goto("/login");
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const book = page.locator("[data-login-atlas-book]");
     await expect(book).toBeVisible();
     await expect(book).toHaveCSS("pointer-events", "none");
-    await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-upright-${theme}\\.webp`));
+    await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-stage-${theme}\\.webp`));
     const bookRect = (await book.boundingBox())!;
-    const formRect = (await page.locator('[data-auth-mode="signin"]').boundingBox())!;
-    if (isMobile) {
-      expect(bookRect.y + bookRect.height).toBeLessThan(formRect.y);
-      expect(bookRect.width).toBeGreaterThanOrEqual(formRect.width * .9);
-    } else {
-      expect(bookRect.x).toBeGreaterThan(formRect.x + formRect.width);
-      expect(bookRect.width).toBeGreaterThan(380);
-    }
+    const form = page.locator('[data-auth-mode="signin"]');
+    const formRect = (await form.boundingBox())!;
+    expect(bookRect.y).toBeLessThan(formRect.y);
+    expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + formRect.height);
+    expect(bookRect.x).toBeLessThan(formRect.x);
+    expect(bookRect.x + bookRect.width).toBeGreaterThan(formRect.x + formRect.width);
+    if (!isMobile) expect(formRect.x - bookRect.x).toBeGreaterThan(120);
+    expect(await form.evaluate((element) => {
+      const { left, top, width } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(left + width / 2, top + 40));
+    })).toBe(true);
     expect(bookRect.height).toBeGreaterThan(bookRect.width * .6);
     await (await sprite).finished();
     await page.screenshot({ path: testInfo.outputPath(`entry-book-${theme}.png`), fullPage: true, animations: "disabled" });
@@ -235,7 +242,7 @@ test.describe("login book handoff", () => {
       .getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", /^closing:\/login,closed:\/login/);
-    expect(Number(await page.locator("html").getAttribute("data-test-close-duration"))).toBeGreaterThanOrEqual(950);
+    expect(Number(await page.locator("html").getAttribute("data-test-close-duration"))).toBeGreaterThanOrEqual(1100);
     await expect(page).toHaveURL(/\/dashboard$/);
     const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
     await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
@@ -250,7 +257,7 @@ test.describe("login book handoff", () => {
     }
     await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
     if (nativeWebGL) {
-      expect(Number(await page.locator("html").getAttribute("data-test-open-duration"))).toBeGreaterThanOrEqual(1100);
+      expect(Number(await page.locator("html").getAttribute("data-test-open-duration"))).toBeGreaterThanOrEqual(1400);
     }
     await atlas.getByRole("button", { name: "Skip intro" }).click();
     await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible();

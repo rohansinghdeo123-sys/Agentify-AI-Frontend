@@ -59,6 +59,10 @@
 .page .surface canvas:active { cursor: grabbing; }
 .page[data-atlas="ready"] .surface { visibility: visible; }
 
+.page[data-atlas="ready"][data-book-arrival] .surface { animation: book-sky-reveal 420ms ease-out both; }
+
+@keyframes book-sky-reveal { from { opacity: 0; } to { opacity: 1; } }
+
 .themeShade {
   position: absolute;
   inset: 0;
