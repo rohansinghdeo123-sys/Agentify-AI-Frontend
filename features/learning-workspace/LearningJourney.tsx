@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { AppIcon } from "@/components/ui/Polished";
+import { getBookHandoff } from "@/features/atlas/bookHandoff";
 import type { AtlasOverview, AtlasRuntime } from "@/features/atlas/scene/createAtlas";
 import type { PlanningPortfolioProgress } from "@/features/planning/contracts";
 import Link from "next/link";
@@ -91,6 +92,8 @@ export default function LearningJourney({
     let presented = false;
     let daylight = root.dataset.theme === "light";
     let lighting: Animation | undefined;
+    const entryBook = getBookHandoff();
+    entryBook?.holdForAtlas();
     function rememberIntro() {
       try { sessionStorage.setItem(introKey, "1"); } catch { /* Storage is optional. */ }
     }
@@ -138,6 +141,7 @@ export default function LearningJourney({
         if (!available) setPlaying(false);
         restoreFocus();
       }, {
+        entryBook,
         onIntroChange(playing) {
           if (cancelled) return;
           if (playing) {
@@ -192,6 +196,10 @@ export default function LearningJourney({
       atlas.current = null;
     };
   }, [introKey, returnKey]);
+
+  useEffect(() => {
+    if (atlasPhase !== "loading") getBookHandoff()?.reveal();
+  }, [atlasPhase]);
 
   const closePreview = () => {
     selected.current = null;

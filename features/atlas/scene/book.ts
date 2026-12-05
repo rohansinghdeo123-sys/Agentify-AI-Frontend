@@ -170,11 +170,13 @@ export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
   const left = new T.Group(), right = new T.Group(), leaf = new T.Group();
   leftHinge.add(left);
   group.add(right, leaf);
+  let pageUnderCover: T.Mesh | undefined;
   for (const [side, stack] of [[-1, left], [1, right]] as const) {
     mesh(stack, sheet(side, -.15, .46), cover);
     mesh(stack, sheet(side, -.045, .44), cover);
     const pageTop = side === -1 ? .535 : .57;
-    mesh(stack, sheet(side, pageTop, 0, true), page);
+    const surface = mesh(stack, sheet(side, pageTop, 0, true), page);
+    if (side === 1) pageUnderCover = surface;
     for (const kind of ["front", "back", "outside"] as const) {
       mesh(stack, edge(side, kind, -.16, -.02, .46), cover);
       mesh(stack, edge(side, kind, -.006, .028, .4), trim);
@@ -213,6 +215,8 @@ export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
     batches: [left, right, leaf],
     cover,
     unfold(progress: number, pageTurn: number) {
+      // The page curl is hidden by the cover until the spine has opened far enough.
+      if (pageUnderCover) pageUnderCover.visible = progress >= .06;
       leftHinge.rotation.z = -Math.PI * (1 - progress);
       leftHinge.position.y = .68 * (1 - progress);
       left.scale.y = T.MathUtils.lerp(.24, 1, progress);

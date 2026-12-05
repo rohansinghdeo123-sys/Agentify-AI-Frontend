@@ -4,9 +4,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import localFont from "next/font/local";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ThemeToggle from "@/components/ThemeToggle";
 import { AlertState, AppIcon } from "@/components/ui/Polished";
+import { beginBookHandoff, getBookHandoff, preloadBookClose, type BookRectangle } from "@/features/atlas/bookHandoff";
 import { prepareJourneyAfterSignIn } from "@/features/learning-workspace/journeySession";
 import { primeBackend } from "@/lib/apiClient";
 import { readOtpInputDigits } from "@/lib/otpInput";
@@ -272,6 +273,8 @@ export default function LoginPage() {
   const emailInputRef = useRef<HTMLInputElement>(null);
   const emailChoiceRef = useRef<HTMLButtonElement>(null);
   const restorePhoneChoice = useRef(false);
+  const bookRef = useRef<HTMLDivElement>(null);
+  const bookPosition = useRef<BookRectangle | null>(null);
 
   const formattedPhone = useMemo(() => normalizePhoneNumber(phoneNumber), [phoneNumber]);
   const signInBlocked = Boolean(authSetupError);
@@ -289,9 +292,43 @@ export default function LoginPage() {
     primeBackend(backendURL);
   }, [backendURL]);
 
+  useLayoutEffect(() => {
+    const book = bookRef.current;
+    if (granted || !book) return;
+    const measure = () => {
+      const { left, top, width, height } = book.getBoundingClientRect();
+      bookPosition.current = { left, top: top + window.scrollY, width, height };
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(book);
+    if (book.parentElement) observer?.observe(book.parentElement);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [granted]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(preloadBookClose, 300);
+    const observer = new MutationObserver(preloadBookClose);
+    observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, []);
+
   useEffect(() => {
     if (!signedInUserId) return;
     prepareJourneyAfterSignIn(signedInUserId);
+    const book = bookPosition.current;
+    try {
+      if (book) beginBookHandoff({ ...book, top: book.top - window.scrollY });
+    } catch {
+      getBookHandoff()?.cancel();
+    }
     router.replace("/dashboard");
   }, [signedInUserId, router]);
 
@@ -511,279 +548,283 @@ export default function LoginPage() {
             </>
           )}
 
-          <div
-            data-auth-mode={granted ? undefined : signupPanel ? "signup" : "signin"}
-            data-auth-step={granted ? "complete" : otpSent ? "code" : usePhone ? "phone" : "methods"}
-            className={cn(
-              "mt-7 w-full text-left",
-              granted ? "auth-login-panel max-w-[25rem] rounded-[1.65rem] p-5 sm:p-6" : styles.card,
-              shake && "animate-shake",
-            )}
-          >
-            {granted ? (
-              <div className="flex flex-col items-center py-5 text-center" role="status" aria-live="polite">
-                <span className="auth-success-badge flex h-14 w-14 items-center justify-center rounded-full">
-                  <AppIcon name="check" className="h-6 w-6" />
-                </span>
-                <p className="mt-4 text-sm font-bold text-[var(--agentify-primary-text)]">
-                  Signed in. Opening your study workspace...
-                </p>
-                <p className="mt-1 text-xs leading-5 text-[var(--agentify-muted-text)]">
-                  Connecting to your saved study profile.
-                </p>
-                <div className="mx-auto mt-5 w-full max-w-[13rem] space-y-2" aria-hidden="true">
-                  <span className="polished-skeleton block h-2.5 w-full rounded-full" />
-                  <span className="polished-skeleton mx-auto block h-2.5 w-3/4 rounded-full" />
-                </div>
-              </div>
-            ) : (
-              <section className={styles.controls} aria-labelledby="auth-panel-title">
-                <div className={styles.heading}>
-                  <h2 id="auth-panel-title" className="auth-panel-heading text-lg font-extrabold tracking-normal" aria-live="polite">
-                    {pendingEmailVerification || emailForm ? emailTitle : usePhone
-                      ? otpSent ? "Enter your verification code" : "Continue with your phone"
-                      : "Sign in"}
-                  </h2>
-                  <p className="auth-panel-subtitle mt-1.5 text-xs leading-5">
-                    {pendingEmailVerification
-                      ? <>Open the verification link sent to <strong className={styles.emailAddress}>{pendingEmailVerification}</strong>, then return here.</>
-                      : usePhone
-                      ? otpSent
-                        ? `We sent a 6-digit code to ${formattedPhone}.`
-                        : "We will text you a secure one-time code."
-                      : creatingAccount
-                        ? "Use an email address you can access."
-                        : resettingPassword
-                          ? "Enter the email you use for AgentifyAI."
-                          : useEmail ? "Enter your email and password."
-                            : "Sign in with Google or a one-time phone code."}
+          <div className={styles.stage}>
+            <div
+              data-auth-mode={granted ? undefined : signupPanel ? "signup" : "signin"}
+              data-auth-step={granted ? "complete" : otpSent ? "code" : usePhone ? "phone" : "methods"}
+              className={cn(
+                "mt-7 w-full text-left",
+                granted ? "auth-login-panel max-w-[25rem] rounded-[1.65rem] p-5 sm:p-6" : styles.card,
+                shake && "animate-shake",
+              )}
+            >
+              {granted ? (
+                <div className="flex flex-col items-center py-5 text-center" role="status" aria-live="polite">
+                  <span className="auth-success-badge flex h-14 w-14 items-center justify-center rounded-full">
+                    <AppIcon name="check" className="h-6 w-6" />
+                  </span>
+                  <p className="mt-4 text-sm font-bold text-[var(--agentify-primary-text)]">
+                    Signed in. Opening your study workspace...
                   </p>
+                  <p className="mt-1 text-xs leading-5 text-[var(--agentify-muted-text)]">
+                    Connecting to your saved study profile.
+                  </p>
+                  <div className="mx-auto mt-5 w-full max-w-[13rem] space-y-2" aria-hidden="true">
+                    <span className="polished-skeleton block h-2.5 w-full rounded-full" />
+                    <span className="polished-skeleton mx-auto block h-2.5 w-3/4 rounded-full" />
+                  </div>
                 </div>
-
-                {pendingEmailVerification ? (
-                  <div className={styles.emailFields}>
-                    <button type="button" className={cn("auth-primary", styles.action, styles.emailSubmit)} disabled={emailBusy}
-                      aria-busy={emailBusy} onClick={() => void handleVerification("check")}>
-                      I’ve verified my email
-                    </button>
-                    <button type="button" className={styles.switchAction} disabled={emailBusy}
-                      onClick={() => void handleVerification("resend")}>
-                      Resend verification email
-                    </button>
-                    <button type="button" className={styles.switchAction} disabled={emailBusy}
-                      onClick={() => void handleVerification("exit")}>
-                      Use a different account
-                    </button>
+              ) : (
+                <section className={styles.controls} aria-labelledby="auth-panel-title">
+                  <div className={styles.heading}>
+                    <h2 id="auth-panel-title" className="auth-panel-heading text-lg font-extrabold tracking-normal" aria-live="polite">
+                      {pendingEmailVerification || emailForm ? emailTitle : usePhone
+                        ? otpSent ? "Enter your verification code" : "Continue with your phone"
+                        : "Sign in"}
+                    </h2>
+                    <p className="auth-panel-subtitle mt-1.5 text-xs leading-5">
+                      {pendingEmailVerification
+                        ? <>Open the verification link sent to <strong className={styles.emailAddress}>{pendingEmailVerification}</strong>, then return here.</>
+                        : usePhone
+                        ? otpSent
+                          ? `We sent a 6-digit code to ${formattedPhone}.`
+                          : "We will text you a secure one-time code."
+                        : creatingAccount
+                          ? "Use an email address you can access."
+                          : resettingPassword
+                            ? "Enter the email you use for AgentifyAI."
+                            : useEmail ? "Enter your email and password."
+                              : "Sign in with Google or a one-time phone code."}
+                    </p>
                   </div>
-                ) : emailForm ? (
-                  <form method="post" className={styles.emailFields} onSubmit={handleEmailSubmit}>
-                    {creatingAccount && (
-                      <label>
-                        Full name
-                        <input ref={nameInputRef} className="auth-field" name="name" autoComplete="name"
-                          required maxLength={80} value={fullName} onChange={(event) => setFullName(event.target.value)} />
-                      </label>
-                    )}
-                    <label>
-                      Email address
-                      <input ref={emailInputRef} className="auth-field" name="email" type="email"
-                        autoComplete={creatingAccount || resettingPassword ? "email" : "username"}
-                        spellCheck={false} required value={emailAddress} onChange={(event) => setEmailAddress(event.target.value)} />
-                    </label>
-                    {!resettingPassword && <PasswordField creatingAccount={creatingAccount} />}
-                    {creatingAccount && <small id="signup-password-hint">Use at least 8 characters.</small>}
-                    <button type="submit" className={cn("auth-primary", styles.action, styles.emailSubmit)} disabled={emailDisabled} aria-busy={emailBusy}>
-                      {emailBusy && <span className={styles.busyIndicator} aria-hidden="true" />}
-                      {emailBusy ? "Please wait…" : creatingAccount ? "Create account"
-                        : resettingPassword ? "Send reset link" : "Sign in"}
-                    </button>
-                    {useEmail && !resettingPassword && (
+
+                  {pendingEmailVerification ? (
+                    <div className={styles.emailFields}>
+                      <button type="button" className={cn("auth-primary", styles.action, styles.emailSubmit)} disabled={emailBusy}
+                        aria-busy={emailBusy} onClick={() => void handleVerification("check")}>
+                        I’ve verified my email
+                      </button>
                       <button type="button" className={styles.switchAction} disabled={emailBusy}
-                        onClick={() => changeEmailView("reset")}>
-                        Forgot your password?
+                        onClick={() => void handleVerification("resend")}>
+                        Resend verification email
                       </button>
-                    )}
-                    {resettingPassword && (
                       <button type="button" className={styles.switchAction} disabled={emailBusy}
-                        onClick={() => changeEmailView("email")}>
-                        Back to email sign-in
+                        onClick={() => void handleVerification("exit")}>
+                        Use a different account
                       </button>
-                    )}
-                  </form>
-                ) : !usePhone ? (
-                  <div className={cn("auth-step-fields", styles.methods)}>
-                    <button
-                      type="button"
-                      onClick={handleGoogleLogin}
-                      disabled={googleBusy || signInBlocked}
-                      aria-busy={googleBusy}
-                      className={cn("auth-google flex w-full items-center justify-center gap-3 text-[0.95rem] font-semibold", styles.action)}
-                    >
-                      {googleBusy ? (
-                        <span className="auth-spinner" aria-hidden="true" />
-                      ) : (
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" className="h-5 w-5" aria-hidden="true">
-                          <path fill="#FFC107" d="M43.611 20.083h-1.611V20H24v8h11.303C33.646 32.657 29.202 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.061 0 5.856 1.153 7.982 3.045l5.657-5.657C34.133 6.053 29.32 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.651-.389-3.917z" />
-                          <path fill="#FF3D00" d="M6.306 14.691l6.571 4.817C14.548 16.108 18.961 13 24 13c3.061 0 5.856 1.153 7.982 3.045l5.657-5.657C34.133 6.053 29.32 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
-                          <path fill="#4CAF50" d="M24 44c5.153 0 9.86-1.977 13.411-5.197l-6.19-5.238C29.219 35.091 26.715 36 24 36c-5.18 0-9.614-3.317-11.231-7.946l-6.527 5.033C9.555 39.556 16.271 44 24 44z" />
-                          <path fill="#1976D2" d="M43.611 20.083h-1.611V20H24v8h11.303c-1.15 3.388-4.292 6-8.303 6-5.18 0-9.614-3.317-11.231-7.946l-6.527 5.033C9.555 39.556 16.271 44 24 44c11.045 0 20-8.955 20-20 0-1.341-.138-2.651-.389-3.917z" />
-                        </svg>
-                      )}
-                      {googleBusy ? "Opening Google sign-in..." : "Continue with Google"}
-                    </button>
-
-                    <div className="auth-divider" aria-hidden="true">or</div>
-
-                    <button
-                      type="button"
-                      ref={phoneChoiceRef}
-                      onClick={() => setUsePhone(true)}
-                      disabled={googleBusy || signInBlocked}
-                      className={cn("auth-secondary flex w-full items-center justify-center gap-2 text-sm font-semibold", styles.action)}
-                    >
-                      <AppIcon name="send" className="h-4 w-4" />
-                      Continue with phone
-                    </button>
-                    <button type="button" ref={emailChoiceRef} className={`${styles.switchAction} ${styles.emailChoice}`}
-                      disabled={googleBusy || signInBlocked} onClick={() => changeEmailView("email")}>
-                      Sign in with email
-                    </button>
-                  </div>
-                ) : (
-                  <form className={cn("auth-step-fields", styles.phoneFields)} onSubmit={handlePhoneSubmit} noValidate>
-                    {!otpSent ? (
-                      <label className="block" htmlFor="login-phone-number">
-                        <span className="mb-1.5 block text-xs font-semibold text-[var(--agentify-muted-text)]">
-                          Mobile number
-                        </span>
-                        <input
-                          ref={phoneInputRef}
-                          id="login-phone-number"
-                          name="phone"
-                          type="tel"
-                          inputMode="tel"
-                          autoComplete="tel"
-                          disabled={sendingOtp || signInBlocked}
-                          value={phoneNumber}
-                          onChange={(event) => setPhoneNumber(event.target.value)}
-                          placeholder="+91 98765 43210"
-                          aria-label="Mobile number"
-                          aria-invalid={Boolean(visibleAuthError) || undefined}
-                          aria-describedby={visibleAuthError ? "login-auth-error" : undefined}
-                          className="auth-field"
-                        />
-                      </label>
-                    ) : (
-                      <OtpBoxes
-                        value={otp}
-                        disabled={verifyingOtp || signInBlocked}
-                        invalid={Boolean(visibleAuthError)}
-                        onChange={(next) => setOtp(next)}
-                        onComplete={(code) => void handleVerifyOtp(code)}
-                        firstInputRef={otpInputRef}
-                      />
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={sendingOtp || verifyingOtp || signInBlocked}
-                      aria-busy={sendingOtp || verifyingOtp}
-                      className={cn("auth-primary flex w-full items-center justify-center gap-2 text-[0.95rem] font-semibold", styles.action)}
-                    >
-                      {(sendingOtp || verifyingOtp) && <span className={styles.busyIndicator} aria-hidden="true" />}
-                      {otpSent
-                        ? verifyingOtp
-                          ? "Verifying..."
-                          : "Verify and continue"
-                        : sendingOtp
-                          ? "Sending code..."
-                          : "Send code"}
-                      {!sendingOtp && !verifyingOtp ? <AppIcon name="arrowRight" className="h-4 w-4" /> : null}
-                    </button>
-
-                    <div className="flex flex-wrap items-center justify-between gap-x-2">
-                      <button type="button" onClick={handleBack} disabled={sendingOtp || verifyingOtp} className={cn("auth-ghost px-2 py-2 text-sm font-semibold", styles.textAction)}>
-                        {otpSent ? "Change number" : "Back"}
-                      </button>
-                      {otpSent ? (
-                        <button
-                          type="button"
-                          onClick={handleSendOtp}
-                          disabled={resendIn > 0 || sendingOtp || verifyingOtp || signInBlocked}
-                          className={cn("auth-ghost px-2 py-2 text-sm font-semibold", styles.textAction, styles.resend)}
-                        >
-                          {resendIn > 0 && (
-                            <svg className={styles.resendClock} viewBox="0 0 24 24" aria-hidden="true">
-                              <circle cx="12" cy="12" r="9" opacity=".3" />
-                              <circle cx="12" cy="12" r="9" pathLength={RESEND_COOLDOWN_SECONDS}
-                                strokeDasharray={`${resendIn} ${RESEND_COOLDOWN_SECONDS}`} transform="rotate(-90 12 12)" />
-                              <path d="M12 7v5l3 2" />
-                            </svg>
-                          )}
-                          {resendIn > 0 ? `Resend in ${resendIn}s` : sendingOtp ? "Sending..." : "Resend code"}
-                        </button>
-                      ) : null}
                     </div>
-                  </form>
-                )}
+                  ) : emailForm ? (
+                    <form method="post" className={styles.emailFields} onSubmit={handleEmailSubmit}>
+                      {creatingAccount && (
+                        <label>
+                          Full name
+                          <input ref={nameInputRef} className="auth-field" name="name" autoComplete="name"
+                            required maxLength={80} value={fullName} onChange={(event) => setFullName(event.target.value)} />
+                        </label>
+                      )}
+                      <label>
+                        Email address
+                        <input ref={emailInputRef} className="auth-field" name="email" type="email"
+                          autoComplete={creatingAccount || resettingPassword ? "email" : "username"}
+                          spellCheck={false} required value={emailAddress} onChange={(event) => setEmailAddress(event.target.value)} />
+                      </label>
+                      {!resettingPassword && <PasswordField creatingAccount={creatingAccount} />}
+                      {creatingAccount && <small id="signup-password-hint">Use at least 8 characters.</small>}
+                      <button type="submit" className={cn("auth-primary", styles.action, styles.emailSubmit)} disabled={emailDisabled} aria-busy={emailBusy}>
+                        {emailBusy && <span className={styles.busyIndicator} aria-hidden="true" />}
+                        {emailBusy ? "Please wait…" : creatingAccount ? "Create account"
+                          : resettingPassword ? "Send reset link" : "Sign in"}
+                      </button>
+                      {useEmail && !resettingPassword && (
+                        <button type="button" className={styles.switchAction} disabled={emailBusy}
+                          onClick={() => changeEmailView("reset")}>
+                          Forgot your password?
+                        </button>
+                      )}
+                      {resettingPassword && (
+                        <button type="button" className={styles.switchAction} disabled={emailBusy}
+                          onClick={() => changeEmailView("email")}>
+                          Back to email sign-in
+                        </button>
+                      )}
+                    </form>
+                  ) : !usePhone ? (
+                    <div className={cn("auth-step-fields", styles.methods)}>
+                      <button
+                        type="button"
+                        onClick={handleGoogleLogin}
+                        disabled={googleBusy || signInBlocked}
+                        aria-busy={googleBusy}
+                        className={cn("auth-google flex w-full items-center justify-center gap-3 text-[0.95rem] font-semibold", styles.action)}
+                      >
+                        {googleBusy ? (
+                          <span className="auth-spinner" aria-hidden="true" />
+                        ) : (
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" className="h-5 w-5" aria-hidden="true">
+                            <path fill="#FFC107" d="M43.611 20.083h-1.611V20H24v8h11.303C33.646 32.657 29.202 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.061 0 5.856 1.153 7.982 3.045l5.657-5.657C34.133 6.053 29.32 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.651-.389-3.917z" />
+                            <path fill="#FF3D00" d="M6.306 14.691l6.571 4.817C14.548 16.108 18.961 13 24 13c3.061 0 5.856 1.153 7.982 3.045l5.657-5.657C34.133 6.053 29.32 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
+                            <path fill="#4CAF50" d="M24 44c5.153 0 9.86-1.977 13.411-5.197l-6.19-5.238C29.219 35.091 26.715 36 24 36c-5.18 0-9.614-3.317-11.231-7.946l-6.527 5.033C9.555 39.556 16.271 44 24 44z" />
+                            <path fill="#1976D2" d="M43.611 20.083h-1.611V20H24v8h11.303c-1.15 3.388-4.292 6-8.303 6-5.18 0-9.614-3.317-11.231-7.946l-6.527 5.033C9.555 39.556 16.271 44 24 44c11.045 0 20-8.955 20-20 0-1.341-.138-2.651-.389-3.917z" />
+                          </svg>
+                        )}
+                        {googleBusy ? "Opening Google sign-in..." : "Continue with Google"}
+                      </button>
 
-                {visibleAuthError ? (
-                  <div id="login-auth-error" className="mt-4">
-                    <AlertState message={visibleAuthError} />
-                  </div>
-                ) : null}
-                {emailStatus && (
-                  <p className={styles.emailStatus} role="status">
-                    <AppIcon name="check" className="mt-0.5 shrink-0" />
-                    {emailStatus}
-                  </p>
-                )}
+                      <div className="auth-divider" aria-hidden="true">or</div>
 
-                <div id="recaptcha-container" />
+                      <button
+                        type="button"
+                        ref={phoneChoiceRef}
+                        onClick={() => setUsePhone(true)}
+                        disabled={googleBusy || signInBlocked}
+                        className={cn("auth-secondary flex w-full items-center justify-center gap-2 text-sm font-semibold", styles.action)}
+                      >
+                        <AppIcon name="send" className="h-4 w-4" />
+                        Continue with phone
+                      </button>
+                      <button type="button" ref={emailChoiceRef} className={`${styles.switchAction} ${styles.emailChoice}`}
+                        disabled={googleBusy || signInBlocked} onClick={() => changeEmailView("email")}>
+                        Sign in with email
+                      </button>
+                    </div>
+                  ) : (
+                    <form className={cn("auth-step-fields", styles.phoneFields)} onSubmit={handlePhoneSubmit} noValidate>
+                      {!otpSent ? (
+                        <label className="block" htmlFor="login-phone-number">
+                          <span className="mb-1.5 block text-xs font-semibold text-[var(--agentify-muted-text)]">
+                            Mobile number
+                          </span>
+                          <input
+                            ref={phoneInputRef}
+                            id="login-phone-number"
+                            name="phone"
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel"
+                            disabled={sendingOtp || signInBlocked}
+                            value={phoneNumber}
+                            onChange={(event) => setPhoneNumber(event.target.value)}
+                            placeholder="+91 98765 43210"
+                            aria-label="Mobile number"
+                            aria-invalid={Boolean(visibleAuthError) || undefined}
+                            aria-describedby={visibleAuthError ? "login-auth-error" : undefined}
+                            className="auth-field"
+                          />
+                        </label>
+                      ) : (
+                        <OtpBoxes
+                          value={otp}
+                          disabled={verifyingOtp || signInBlocked}
+                          invalid={Boolean(visibleAuthError)}
+                          onChange={(next) => setOtp(next)}
+                          onComplete={(code) => void handleVerifyOtp(code)}
+                          firstInputRef={otpInputRef}
+                        />
+                      )}
 
-                {!usePhone && !pendingEmailVerification ? (
-                  <p className={styles.switchPrompt}>
-                    {!useEmail && (creatingAccount ? "Already have an account? " : "New to AgentifyAI? ")}
-                    <button type="button" className={styles.switchAction} disabled={googleBusy || emailBusy}
-                      onClick={() => {
-                        changeEmailView(emailForm ? "methods" : "signup");
-                        if (useEmail) requestAnimationFrame(() => emailChoiceRef.current?.focus());
-                      }}>
-                      {creatingAccount ? "Sign in" : useEmail ? "Other sign-in methods" : "Create account"}
-                    </button>
-                  </p>
-                ) : null}
+                      <button
+                        type="submit"
+                        disabled={sendingOtp || verifyingOtp || signInBlocked}
+                        aria-busy={sendingOtp || verifyingOtp}
+                        className={cn("auth-primary flex w-full items-center justify-center gap-2 text-[0.95rem] font-semibold", styles.action)}
+                      >
+                        {(sendingOtp || verifyingOtp) && <span className={styles.busyIndicator} aria-hidden="true" />}
+                        {otpSent
+                          ? verifyingOtp
+                            ? "Verifying..."
+                            : "Verify and continue"
+                          : sendingOtp
+                            ? "Sending code..."
+                            : "Send code"}
+                        {!sendingOtp && !verifyingOtp ? <AppIcon name="arrowRight" className="h-4 w-4" /> : null}
+                      </button>
 
-                <div className="auth-panel-trust mt-3 flex flex-wrap items-center justify-start gap-x-4 gap-y-1.5 border-t pt-3 text-[10.5px] font-semibold">
-                  <span className="inline-flex items-center gap-1.5">
-                    <AppIcon name="check" className="h-3.5 w-3.5" />
-                    Private progress
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <AppIcon name="check" className="h-3.5 w-3.5" />
-                    Secure sign-in
-                  </span>
-                </div>
-                {usePhone ? <span key={otpSent ? "code" : "phone"} className="auth-page-edge" aria-hidden="true" /> : null}
-              </section>
-            )}
-            {!granted && (
-              <>
-                <div className={styles.sheet} aria-hidden="true" />
-                <div className={styles.welcome}>
-                  <div key={signupPanel ? "signup" : "signin"} className={styles.welcomeCopy}>
-                    <p className={cn(styles.welcomeTitle, displayFont.className)}>
-                      {signupPanel ? <>Start your <em>learning journey.</em></> : <>Welcome <em>back.</em></>}
+                      <div className="flex flex-wrap items-center justify-between gap-x-2">
+                        <button type="button" onClick={handleBack} disabled={sendingOtp || verifyingOtp} className={cn("auth-ghost px-2 py-2 text-sm font-semibold", styles.textAction)}>
+                          {otpSent ? "Change number" : "Back"}
+                        </button>
+                        {otpSent ? (
+                          <button
+                            type="button"
+                            onClick={handleSendOtp}
+                            disabled={resendIn > 0 || sendingOtp || verifyingOtp || signInBlocked}
+                            className={cn("auth-ghost px-2 py-2 text-sm font-semibold", styles.textAction, styles.resend)}
+                          >
+                            {resendIn > 0 && (
+                              <svg className={styles.resendClock} viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="12" cy="12" r="9" opacity=".3" />
+                                <circle cx="12" cy="12" r="9" pathLength={RESEND_COOLDOWN_SECONDS}
+                                  strokeDasharray={`${resendIn} ${RESEND_COOLDOWN_SECONDS}`} transform="rotate(-90 12 12)" />
+                                <path d="M12 7v5l3 2" />
+                              </svg>
+                            )}
+                            {resendIn > 0 ? `Resend in ${resendIn}s` : sendingOtp ? "Sending..." : "Resend code"}
+                          </button>
+                        ) : null}
+                      </div>
+                    </form>
+                  )}
+
+                  {visibleAuthError ? (
+                    <div id="login-auth-error" className="mt-4">
+                      <AlertState message={visibleAuthError} />
+                    </div>
+                  ) : null}
+                  {emailStatus && (
+                    <p className={styles.emailStatus} role="status">
+                      <AppIcon name="check" className="mt-0.5 shrink-0" />
+                      {emailStatus}
                     </p>
-                    <p className={styles.welcomeDetail}>
-                      {signupPanel
-                        ? "Set up your study profile to get a plan for your class."
-                        : "Pick up where you left off in your study workspace."}
+                  )}
+
+                  <div id="recaptcha-container" />
+
+                  {!usePhone && !pendingEmailVerification ? (
+                    <p className={styles.switchPrompt}>
+                      {!useEmail && (creatingAccount ? "Already have an account? " : "New to AgentifyAI? ")}
+                      <button type="button" className={styles.switchAction} disabled={googleBusy || emailBusy}
+                        onClick={() => {
+                          changeEmailView(emailForm ? "methods" : "signup");
+                          if (useEmail) requestAnimationFrame(() => emailChoiceRef.current?.focus());
+                        }}>
+                        {creatingAccount ? "Sign in" : useEmail ? "Other sign-in methods" : "Create account"}
+                      </button>
                     </p>
+                  ) : null}
+
+                  <div className="auth-panel-trust mt-3 flex flex-wrap items-center justify-start gap-x-4 gap-y-1.5 border-t pt-3 text-[10.5px] font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <AppIcon name="check" className="h-3.5 w-3.5" />
+                      Private progress
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <AppIcon name="check" className="h-3.5 w-3.5" />
+                      Secure sign-in
+                    </span>
                   </div>
-                </div>
-              </>
-            )}
+                  {usePhone ? <span key={otpSent ? "code" : "phone"} className="auth-page-edge" aria-hidden="true" /> : null}
+                </section>
+              )}
+              {!granted && (
+                <>
+                  <div className={styles.sheet} aria-hidden="true" />
+                  <div className={styles.welcome}>
+                    <div key={signupPanel ? "signup" : "signin"} className={styles.welcomeCopy}>
+                      <p className={cn(styles.welcomeTitle, displayFont.className)}>
+                        {signupPanel ? <>Start your <em>learning journey.</em></> : <>Welcome <em>back.</em></>}
+                      </p>
+                      <p className={styles.welcomeDetail}>
+                        {signupPanel
+                          ? "Set up your study profile to get a plan for your class."
+                          : "Pick up where you left off in your study workspace."}
+                      </p>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {!granted && <div ref={bookRef} className={styles.book} data-login-atlas-book aria-hidden="true" />}
           </div>
 
           {!granted ? (

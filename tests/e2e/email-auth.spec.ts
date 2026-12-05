@@ -95,7 +95,8 @@ async function mockEmailAccount(page: Page, existing = false) {
   return { verify: () => { verified = true; }, mail, profileRequests };
 }
 
-test.use({ launchOptions: { args: ["--disable-webgl"] } });
+const nativeWebGL = process.env.PLAYWRIGHT_WEBGL_HARDWARE === "1";
+test.use({ launchOptions: { args: nativeWebGL ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
 test("a new email account verifies before onboarding and retains the student's full name", async ({ page, isMobile }) => {
   const account = await mockEmailAccount(page);
@@ -130,8 +131,18 @@ test("a new email account verifies before onboarding and retains the student's f
   expect(account.profileRequests.length).toBeGreaterThan(0);
 });
 
-test("a returning email user can request a reset and sign in", async ({ page }) => {
+test("a returning email user can request a reset and sign in", async ({ page, isMobile }) => {
   const account = await mockEmailAccount(page, true);
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      value(this: HTMLCanvasElement, kind: string, options?: unknown) {
+        if (kind.startsWith("webgl")) return null;
+        return Reflect.apply(getContext, this, [kind, options]);
+      },
+    });
+  });
+  if (isMobile) await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/login");
   await page.getByRole("button", { name: "Sign in with email" }).click();
   const emailInput = page.getByLabel("Email address");
@@ -147,4 +158,62 @@ test("a returning email user can request a reset and sign in", async ({ page }) 
     .getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect.poll(() => account.profileRequests.length).toBeGreaterThan(0);
+  await expect(page.locator('[aria-labelledby="learning-journey-title"]')).toHaveAttribute("data-atlas", "fallback");
+  await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
+});
+
+test.describe("login book handoff", () => {
+  test("the Login book closes as email sign-in takes the student to the 3D Atlas", async ({ page, isMobile }, testInfo) => {
+    test.setTimeout(120_000);
+    await mockEmailAccount(page, true);
+    const theme = isMobile ? "dark" : "light";
+    await page.addInitScript((value) => {
+      localStorage.setItem("agentify-theme", value);
+      const seen = new Set<string>();
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type === "attributes" && record.target instanceof HTMLElement) {
+            const phase = record.target.dataset.bookHandoff;
+            if (phase) seen.add(phase);
+          }
+          for (const node of record.addedNodes) {
+            if (node instanceof HTMLElement && node.dataset.bookHandoff) seen.add(node.dataset.bookHandoff);
+          }
+        }
+        if (seen.size) document.documentElement.dataset.testBookStages = [...seen].join(",");
+      });
+      observer.observe(document, { childList: true, subtree: true, attributeFilter: ["data-book-handoff"] });
+    }, theme);
+    const sprite = page.waitForResponse((response) => response.url().endsWith(`/atlas/entry-book-close-${theme}.webp`) && response.ok());
+    await page.goto("/login");
+    const book = page.locator("[data-login-atlas-book]");
+    await expect(book).toBeVisible();
+    await expect(book).toHaveCSS("pointer-events", "none");
+    await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-${theme}\\.webp`));
+    await (await sprite).finished();
+    await page.screenshot({ path: testInfo.outputPath(`entry-book-${theme}.png`), fullPage: true, animations: "disabled" });
+
+    if (isMobile) {
+      // Allow the close to finish during a slow dashboard navigation.
+      await page.route((url) => url.pathname === "/dashboard" && url.searchParams.has("_rsc"), async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 675));
+        await route.continue();
+      });
+    }
+    await page.getByRole("button", { name: "Sign in with email" }).click();
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("region", { name: "Sign in with email", exact: true })
+      .getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", /^closing,closed/);
+    await expect(page).toHaveURL(/\/dashboard$/);
+    const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
+    await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
+    await expect(atlas.getByRole("button", { name: "Skip intro" })).toBeVisible();
+    if (nativeWebGL) await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", "closing,closed,opening");
+    await atlas.getByRole("button", { name: "Skip intro" }).click();
+    await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible();
+    await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
+  });
 });

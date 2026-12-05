@@ -13,6 +13,7 @@ import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
+import type { BookRectangle } from "../bookHandoff";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
 
@@ -34,6 +35,10 @@ export type AtlasRuntime = {
 type JourneyOptions = {
   onIntroChange: (playing: boolean) => void;
   onSelect: (id: Destination) => void;
+  entryBook?: {
+    closed: Promise<void>;
+    align: (bounds: BookRectangle) => void;
+  };
 };
 
 function makeFocusPass(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
@@ -564,6 +569,33 @@ export function createAtlas(
     invalidate();
   }
 
+  let alignEntryBook = journey.entryBook?.align;
+  function alignClosedBook() {
+    if (!alignEntryBook) return;
+    spine.group.updateWorldMatrix(true, true);
+    camera.updateMatrixWorld();
+    const bounds = new T.Box2();
+    const vertex = new T.Vector3();
+    spine.group.traverse((object) => {
+      if (!(object instanceof T.Mesh) || !object.visible) return;
+      for (let i = 0; i < object.geometry.attributes.position.count; i++) {
+        object.getVertexPosition(i, vertex).applyMatrix4(object.matrixWorld).project(camera);
+        bounds.min.x = Math.min(bounds.min.x, vertex.x);
+        bounds.min.y = Math.min(bounds.min.y, vertex.y);
+        bounds.max.x = Math.max(bounds.max.x, vertex.x);
+        bounds.max.y = Math.max(bounds.max.y, vertex.y);
+      }
+    });
+    const surfaceRect = surface.getBoundingClientRect();
+    alignEntryBook({
+      left: surfaceRect.left + (bounds.min.x + 1) * surfaceRect.width / 2,
+      top: surfaceRect.top + (1 - bounds.max.y) * surfaceRect.height / 2,
+      width: (bounds.max.x - bounds.min.x) * surfaceRect.width / 2,
+      height: (bounds.max.y - bounds.min.y) * surfaceRect.height / 2,
+    });
+    alignEntryBook = undefined;
+  }
+
   function playIntro() {
     if (reduced || paused || introElapsed !== null) return;
     if (warming) {
@@ -586,6 +618,7 @@ export function createAtlas(
     lastMotionFrame = 0;
     controls.enabled = false;
     applyIntro(0);
+    alignClosedBook();
     invalidate();
     journey.onIntroChange(true);
   }
@@ -850,7 +883,9 @@ export function createAtlas(
     ? renderer.compileAsync(scene, camera)
     : Promise.resolve();
   const warmupLimit = new Promise<void>((resolve) => { warmupTimer = window.setTimeout(resolve, 900); });
-  void Promise.race([Promise.all([textures, air.textures, shaderWarmup]), warmupLimit]).then(present, present);
+  const warmup = Promise.race([Promise.all([textures, air.textures, shaderWarmup]), warmupLimit]);
+  if (journey.entryBook) void Promise.allSettled([warmup, journey.entryBook.closed]).then(present);
+  else void warmup.then(present, present);
 
   return {
     ready,

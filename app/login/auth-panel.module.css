@@ -265,8 +265,55 @@
 
 .legal { order: 2; }
 
+.stage {
+  position: relative;
+  width: 100%;
+  max-width: 43rem;
+}
+
+.stage > :global(.auth-login-panel) { margin-inline: auto; }
+
+.book {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: 1.1rem;
+  inset-inline-end: .8rem;
+  width: min(32%, 12rem);
+  aspect-ratio: 1238 / 287;
+  pointer-events: none;
+  background: url('/atlas/entry-book-light.webp') center / contain no-repeat;
+  filter: drop-shadow(0 .65rem .5rem #041c203b);
+}
+
+:global([data-theme="dark"]) .book {
+  background-image: url('/atlas/entry-book-dark.webp');
+  filter: drop-shadow(0 .75rem .6rem #0009);
+}
+
 @media (min-width: 640px) {
-  .card { order: 1; }
+  .stage { order: 1; }
+}
+
+@media (min-width: 672px) and (max-width: 1059px) {
+  .stage:has([data-auth-mode="signup"]) .book { inset-inline: .8rem auto; }
+}
+
+@media (min-width: 1060px) {
+  .book {
+    inset-block: 57% auto;
+    inset-inline: calc(100% - 3.5rem) auto;
+    width: min(33rem, calc((100vw - 43rem) / 2 + 2.35rem));
+    translate: 0 -50%;
+  }
+
+  .stage:has([data-auth-mode="signup"]) .book {
+    inset-inline-start: calc(100% + .25rem);
+    width: min(33rem, calc((100vw - 43rem) / 2 - .75rem));
+  }
+}
+
+@media (max-width: 671px) {
+  .stage .welcome { padding-inline-end: min(37%, 10rem); }
 }
 
 @media (max-width: 639px) {
