@@ -17,6 +17,7 @@ import {
   type StudyRouteStartRequest,
   type StudyRouteState,
 } from "./contracts";
+import { planningEndpoints, type PlanningEndpoint } from "./transport";
 
 export type PlanningRequestContext = {
   backendURL?: string;
@@ -64,6 +65,15 @@ function getBackendURL(override?: string) {
     throw new PlanningApiError("The Planning service is not configured for this deployment.", "service_unavailable");
   }
   return (configured || "http://127.0.0.1:8000").replace(/\/$/, "");
+}
+
+function planningURL(context: PlanningRequestContext, action: PlanningEndpoint) {
+  const backend = getBackendURL(context.backendURL);
+  const userPart = action === "catalog" ? "" : `/${encodeURIComponent(context.userId)}`;
+  if (typeof window !== "undefined" && !context.backendURL && backend.startsWith("https://")) {
+    return `/api/planning/${action}${userPart}`;
+  }
+  return `${backend}${planningEndpoints[action].path}${userPart}`;
 }
 
 async function jsonHeaders(getAuthHeaders: () => Promise<HeadersInit>) {
@@ -232,7 +242,7 @@ export async function fetchPlanningCatalog(
   signal?: AbortSignal,
   forceFresh = false,
 ): Promise<PlanningCatalog> {
-  const payload = await apiJson<unknown>(`${getBackendURL(context.backendURL)}/catalog`, {
+  const payload = await apiJson<unknown>(planningURL(context, "catalog"), {
     headers: await context.getAuthHeaders(),
     cacheKey: `planning-catalog:v2:${context.userId}`,
     cacheTtlMs: 60000,
@@ -376,7 +386,7 @@ export function normalizePlanningError(error: unknown, fallback: string) {
     if (error.status === 429) {
       return new PlanningApiError("The planner is busy right now. Wait a moment and try again.", "rate_limited", error.status);
     }
-    if (error.status === 408) {
+    if (error.status === 408 || error.status === 504) {
       return new PlanningApiError("The planner took too long to respond. Please try again.", "timeout", error.status);
     }
     if (error.status >= 500 || error.status === 0) {
@@ -384,11 +394,11 @@ export function normalizePlanningError(error: unknown, fallback: string) {
     }
     return new PlanningApiError(error.message || fallback, "invalid_response", error.status);
   }
-  if (error instanceof DOMException && error.name === "AbortError") {
-    return new PlanningApiError("This planning request was cancelled.", "timeout");
+  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+    return new PlanningApiError("The planner took too long to respond. Your selections are saved. Please try again.", "timeout");
   }
-  if (error instanceof Error && error.name === "AbortError") {
-    return new PlanningApiError("This planning request was cancelled.", "timeout");
+  if (error instanceof TypeError) {
+    return new PlanningApiError("We couldn't reach Planning. Your selections are saved. Check your connection and try again.", "service_unavailable");
   }
   return new PlanningApiError(
     error instanceof Error && error.message ? error.message : fallback,
@@ -511,7 +521,7 @@ export async function generatePlanningPortfolio(
       && Number(sessionDurationMinutes) >= 15
       && Number(sessionDurationMinutes) <= 120;
     const portfolio = await apiJson<unknown>(
-      `${getBackendURL(context.backendURL)}/planning/portfolio/${encodeURIComponent(context.userId)}`,
+      planningURL(context, "portfolio"),
       {
         method: "POST",
         headers: await jsonHeaders(context.getAuthHeaders),
@@ -561,17 +571,30 @@ export function planningErrorMessage(error: unknown) {
 // =============================================================
 // PLANNING ↔ STUDY LAB — SHARED ROUTE API
 // =============================================================
-// Additive functions for the /planning/route/* endpoints. They reuse the
-// existing PlanningRequestContext, getBackendURL, jsonHeaders, and
-// normalizePlanningError so behavior, auth, and error messages stay consistent
-// with the rest of the Planning API. None of them modify an existing function.
+function matchesStudyRoute(route: StudyRouteState, userId: string, payload: StudyRouteStartRequest) {
+  const portfolio = route.portfolio;
+  if (!portfolio || portfolio.user_id !== userId || route.user_id !== userId || route.status === "completed"
+    || !planningCatalogClassMatches(portfolio.class_level, payload.class_level)
+    || normalizeCatalogIdentity(portfolio.subject) !== normalizeCatalogIdentity(payload.subject)
+    || portfolio.study_time_today !== (payload.study_time_today ?? null)
+    || portfolio.session_duration_minutes !== (payload.session_duration_minutes ?? null)
+    || portfolio.chapters.length !== payload.chapters.length) return false;
 
-/**
- * Persist today's selections and hand Study Lab the current route.
- *
- * Called immediately after generatePlanningPortfolio succeeds so the route
- * exists on the server before the student clicks "Start Learning".
- */
+  const chapterIdentity = (ref: string) => {
+    const legacy = knownLegacyPlanningChapter({ value: ref, label: ref, aliases: [] }, payload.class_level, payload.subject);
+    return normalizeCatalogIdentity(legacy?.value ?? ref);
+  };
+  const selected = new Map(payload.chapters.map((chapter) => [
+    chapterIdentity(chapter.chapter_ref), chapter.chapter_proficiency,
+  ]));
+  const saved = new Map(portfolio.chapters.map((chapter) => [
+    chapterIdentity(chapter.chapter_slug), chapter.chapter_proficiency,
+  ]));
+  return selected.size === payload.chapters.length && selected.size === saved.size
+    && [...selected].every(([chapter, proficiency]) => saved.get(chapter) === proficiency);
+}
+
+/** Persist the selections before opening the roadmap or Study Lab. */
 export async function startStudyRoute(
   context: PlanningRequestContext,
   payload: StudyRouteStartRequest,
@@ -579,7 +602,7 @@ export async function startStudyRoute(
 ): Promise<StudyRouteState> {
   try {
     const response = await apiJson<unknown>(
-      `${getBackendURL(context.backendURL)}/planning/route/start/${encodeURIComponent(context.userId)}`,
+      planningURL(context, "start"),
       {
         method: "POST",
         headers: await jsonHeaders(context.getAuthHeaders),
@@ -591,7 +614,7 @@ export async function startStudyRoute(
       },
     );
     const normalized = normalizeStudyRouteState(response);
-    if (!normalized) {
+    if (!normalized || normalized.user_id !== context.userId || normalized.portfolio?.user_id !== context.userId) {
       throw new PlanningApiError(
         "The shared route could not be saved. Please try again.",
         "invalid_response",
@@ -599,7 +622,14 @@ export async function startStudyRoute(
     }
     return normalized;
   } catch (error) {
-    throw normalizePlanningError(error, "Your learning route could not be started.");
+    const failure = normalizePlanningError(error, "Your learning route could not be started.");
+    if (!signal?.aborted && (failure.code === "service_unavailable" || failure.code === "timeout")) {
+      // The request may have committed before the connection dropped. Verify
+      // the saved route with a read instead of submitting a second write.
+      const route = await getCurrentStudyRoute(context, signal, { retries: 0, timeoutMs: 5000 }).catch(() => null);
+      if (route && matchesStudyRoute(route, context.userId, payload)) return route;
+    }
+    throw failure;
   }
 }
 
@@ -611,19 +641,24 @@ export async function startStudyRoute(
 export async function getCurrentStudyRoute(
   context: PlanningRequestContext,
   signal?: AbortSignal,
+  { retries = 1, timeoutMs = 10000 }: { retries?: number; timeoutMs?: number } = {},
 ): Promise<StudyRouteState | null> {
   try {
     const response = await apiJson<unknown>(
-      `${getBackendURL(context.backendURL)}/planning/route/current/${encodeURIComponent(context.userId)}`,
+      planningURL(context, "current"),
       {
         headers: await context.getAuthHeaders(),
-        retries: 1,
-        timeoutMs: 10000,
+        retries,
+        timeoutMs,
         forceFresh: true,
         signal,
       },
     );
-    return normalizeStudyRouteState(response);
+    const normalized = normalizeStudyRouteState(response);
+    if (normalized && normalized.user_id !== context.userId) {
+      throw new PlanningApiError("Your saved route could not be verified. Please retry.", "invalid_response");
+    }
+    return normalized;
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 404) {
       return null;

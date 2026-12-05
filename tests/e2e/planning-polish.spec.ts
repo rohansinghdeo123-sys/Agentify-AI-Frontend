@@ -63,9 +63,7 @@ test("a temporary catalog failure keeps reviewed chapters selectable and can rec
 for (const theme of ["light", "dark"] as const) {
   test(`planning selection and recoverable errors remain clear in ${theme}`, async ({ page }, testInfo) => {
     await installWorkspaceMocks(page, theme);
-    await page.route(`${WORKSPACE_TEST_BACKEND}/planning/portfolio/**`, (route) => route.fulfill({
-      status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Planning is temporarily unavailable. Please try again." }),
-    }));
+    await page.route(`${WORKSPACE_TEST_BACKEND}/planning/route/start/**`, (route) => route.abort("failed"));
     await page.goto("/dashboard/planning");
     await expect(page.getByText("Choose up to six chapters.", { exact: false })).toBeVisible();
     const chapter = page.getByRole("checkbox", { name: /Some Basic Concepts of Chemistry/ });
@@ -76,7 +74,8 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "15 min", exact: true }).click();
     await expect(page.getByRole("button", { name: "15 min", exact: true })).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "Build My Roadmap" }).click();
-    await expect(page.getByRole("form").getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("form").getByRole("alert")).toContainText("Your selections are saved");
+    await expect(chapter).toBeChecked();
     await expect(page.getByRole("button", { name: "Build My Roadmap" })).toBeEnabled();
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
     expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
@@ -84,3 +83,36 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: testInfo.outputPath(`planning-${theme}.png`) });
   });
 }
+
+test("a lost roadmap response opens the matching saved route without submitting twice", async ({ page }) => {
+  await installWorkspaceMocks(page);
+  let writes = 0;
+  const headers = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "Authorization, Content-Type",
+  };
+  await page.route(`${WORKSPACE_TEST_BACKEND}/planning/route/current/**`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    return writes ? route.fulfill({ headers, json: planned.route }) : route.fulfill({ status: 404, headers });
+  });
+  await page.route(`${WORKSPACE_TEST_BACKEND}/planning/route/start/**`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({
+      status: 204, headers: { ...headers, "access-control-allow-methods": "POST" },
+    });
+    expect(route.request().postDataJSON()).toMatchObject({
+      study_time_today: "60",
+      chapters: [{ chapter_ref: "some_basic_concepts_of_chemistry", chapter_proficiency: "new_to_it" }],
+    });
+    writes += 1;
+    return route.abort("failed");
+  });
+  await page.goto("/dashboard/planning");
+  await page.getByText("Some Basic Concepts of Chemistry", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: /Some Basic Concepts of Chemistry/ })).toBeChecked();
+  await page.getByRole("combobox", { name: /How well do you know Some Basic Concepts of Chemistry/ }).selectOption("new_to_it");
+  await page.getByRole("button", { name: "1 hour", exact: true }).click();
+  await page.getByRole("button", { name: "Build My Roadmap" }).click();
+  await expect(page).toHaveURL(/\/planning\/active$/);
+  await expect(page.getByRole("navigation", { name: "Planned chapters" })).toContainText("Some Basic Concepts of Chemistry");
+  expect(writes).toBe(1);
+});

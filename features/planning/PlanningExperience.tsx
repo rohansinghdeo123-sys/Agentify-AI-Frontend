@@ -257,20 +257,25 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
   useEffect(() => {
     if (!userId || authBusy || !hydrated) return;
     let active = true;
+    let restoreController: AbortController | undefined;
     const restore = async () => {
-      if (refreshInFlightRef.current) return;
+      if (refreshInFlightRef.current || generationInFlightRef.current) return;
       const restoreId = ++refreshIdRef.current;
+      const controller = new AbortController();
+      restoreController = controller;
+      refreshAbortRef.current = controller;
       refreshInFlightRef.current = true;
       try {
-        let route = await getCurrentStudyRoute({ userId, getAuthHeaders });
+        let route = await getCurrentStudyRoute({ userId, getAuthHeaders }, controller.signal);
+        if (!active || controller.signal.aborted || restoreId !== refreshIdRef.current) return;
         const cached = readPlanningPortfolioState(userId).state?.portfolio;
-        if (!route && cached && active) {
+        if (!route && cached) {
           route = await startStudyRoute({ userId, getAuthHeaders }, {
             class_level: cached.class_level, subject: cached.subject,
             chapters: cached.chapters.map((c) => ({ chapter_ref: c.chapter_slug, chapter_proficiency: c.chapter_proficiency })),
             ...(cached.study_time_today ? { study_time_today: cached.study_time_today } : {}),
             ...(cached.session_duration_minutes ? { session_duration_minutes: cached.session_duration_minutes } : {}),
-          });
+          }, controller.signal);
         }
         if (!active || restoreId !== refreshIdRef.current) return;
         setSharedRoute(route);
@@ -282,13 +287,20 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
       } catch (error) {
         if (active && restoreId === refreshIdRef.current) setRefreshNotice(planningErrorMessage(error));
       } finally {
-        if (restoreId === refreshIdRef.current) refreshInFlightRef.current = false;
+        if (restoreId === refreshIdRef.current) {
+          refreshInFlightRef.current = false;
+          refreshAbortRef.current = null;
+        }
       }
     };
     void restore();
     const onFocus = () => { if (document.visibilityState === "visible") void restore(); };
     window.addEventListener("focus", onFocus);
-    return () => { active = false; window.removeEventListener("focus", onFocus); };
+    return () => {
+      active = false;
+      restoreController?.abort();
+      window.removeEventListener("focus", onFocus);
+    };
   }, [authBusy, getAuthHeaders, hydrated, userId]);
 
   useEffect(() => {
@@ -459,6 +471,7 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
               ? { session_duration_minutes: sessionDuration }
               : {}),
           },
+          signal,
         );
         if (signal?.aborted || generationId !== generationRef.current || requestInput !== currentInputRef.current) return null;
         if (!savedRoute.portfolio || !portfolioMatchesCatalog(savedRoute.portfolio, catalogChapters)) {
