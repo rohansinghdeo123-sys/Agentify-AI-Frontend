@@ -229,9 +229,9 @@ test.describe("login book handoff", () => {
     await page.screenshot({ path: testInfo.outputPath(`entry-book-${theme}.png`), fullPage: true, animations: "disabled" });
 
     if (isMobile) {
-      // Allow the close to finish during a slow dashboard navigation.
+      // A cold dashboard response can take longer than the close itself.
       await page.route((url) => url.pathname === "/dashboard" && url.searchParams.has("_rsc"), async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 675));
+        await new Promise((resolve) => setTimeout(resolve, 3000));
         await route.continue();
       });
     }

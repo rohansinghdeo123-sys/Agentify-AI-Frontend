@@ -27,8 +27,8 @@ const COLUMNS = 7;
 const ROWS = 6;
 const CLOSE_MS = 1280;
 const OPEN_MS = 1620;
-const ROUTE_LIMIT_MS = 4000;
-const ATLAS_LIMIT_MS = 12000;
+const ROUTE_LIMIT_MS = 6500;
+const ATLAS_LIMIT_MS = 9000;
 const EASE = "cubic-bezier(.22, .67, .22, 1)";
 const HANDOFF_KEY = Symbol.for("agentify.atlas.book-handoff");
 type HandoffWindow = Window & { [HANDOFF_KEY]?: BookHandoff };
@@ -117,11 +117,11 @@ export function beginBookHandoff(source: HTMLElement) {
   let closeGuard = 0;
   let openingReserved = false;
   let openingStarted = 0;
+  let arriving = false;
   let docked = false;
   let fading = false;
   let resolveClosed!: () => void;
   const closed = new Promise<void>((resolve) => { resolveClosed = resolve; });
-  const started = performance.now();
 
   function place(rect: BookRectangle) {
     Object.assign(book.style, {
@@ -151,7 +151,7 @@ export function beginBookHandoff(source: HTMLElement) {
       cancel();
       return false;
     }
-    if (/^\/dashboard\/?$/.test(location.pathname)) dockClosedBook();
+    if (/^\/dashboard\/?$/.test(location.pathname)) handoff.holdForAtlas();
     return true;
   }
 
@@ -170,7 +170,11 @@ export function beginBookHandoff(source: HTMLElement) {
     book.dataset.bookHandoff = "closed";
     window.clearTimeout(closeGuard);
     requestAnimationFrame(() => {
-      if (book.isConnected) document.body.append(book);
+      if (book.isConnected) {
+        document.body.append(book);
+        // The route only starts after the close. Give it its own loading window.
+        timeout = window.setTimeout(cancel, ROUTE_LIMIT_MS);
+      }
       layer.remove();
       resolveClosed();
     });
@@ -202,10 +206,11 @@ export function beginBookHandoff(source: HTMLElement) {
   const handoff: BookHandoff = {
     closed,
     holdForAtlas() {
-      if (!book.isConnected || openingReserved) return;
+      if (!book.isConnected || arriving || openingReserved) return;
+      arriving = true;
       dockClosedBook();
       window.clearTimeout(timeout);
-      timeout = window.setTimeout(cancel, Math.max(0, ATLAS_LIMIT_MS - (performance.now() - started)));
+      timeout = window.setTimeout(cancel, ATLAS_LIMIT_MS);
     },
     align(destination) {
       if (book.isConnected && destination.width > 0 && destination.height > 0) {
@@ -252,6 +257,5 @@ export function beginBookHandoff(source: HTMLElement) {
   void play(CLOSE_MS).then(finishClose, cancel);
   closeGuard = window.setTimeout(finishClose, CLOSE_MS + 180);
   routeWatch = window.setInterval(stillActive, 120);
-  timeout = window.setTimeout(cancel, ROUTE_LIMIT_MS);
   return handoff;
 }
