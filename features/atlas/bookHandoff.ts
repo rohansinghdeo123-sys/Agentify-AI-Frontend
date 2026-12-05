@@ -214,7 +214,7 @@ export function beginBookHandoff(source: HTMLElement) {
     book.dataset.bookPlayback = "composited";
     openingStarted = performance.now();
     handoff.align(destination);
-    playback = play(OPEN_MS).catch(cancel);
+    playback = play(OPEN_MS).then(() => undefined, cancel);
   }
 
   function reveal() {
