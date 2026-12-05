@@ -27,8 +27,8 @@ const COLUMNS = 7;
 const ROWS = 6;
 const CLOSE_MS = 1280;
 const OPEN_MS = 1620;
-const ROUTE_LIMIT_MS = 6500;
-const ATLAS_LIMIT_MS = 9000;
+const ROUTE_LIMIT_MS = 15000;
+const ATLAS_LIMIT_MS = 25000;
 const EASE = "cubic-bezier(.22, .67, .22, 1)";
 const HANDOFF_KEY = Symbol.for("agentify.atlas.book-handoff");
 type HandoffWindow = Window & { [HANDOFF_KEY]?: BookHandoff };
@@ -38,6 +38,14 @@ let closeSprite: Sprite | undefined;
 const theme = (): Theme => document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 const reduced = () => document.documentElement.dataset.motion === "reduced" ||
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function bookArrivalFrame(width: number, height: number): BookRectangle {
+  const portrait = width / height <= .58;
+  const spreadWidth = width * (portrait ? .9 : .68);
+  const spreadHeight = spreadWidth / (portrait ? 1209 / 324 : 1238 / 287);
+  return { left: (width - spreadWidth) / 2, top: height * (portrait ? .66 : .68) - spreadHeight / 2,
+    width: spreadWidth, height: spreadHeight };
+}
 
 function loadSprite(mode: Theme, pose: "bound" | OpeningProfile) {
   const image = new Image();
@@ -117,6 +125,7 @@ export function beginBookHandoff(source: HTMLElement) {
   let closeGuard = 0;
   let openingReserved = false;
   let openingStarted = 0;
+  let playback: Promise<void> | undefined;
   let arriving = false;
   let docked = false;
   let fading = false;
@@ -195,12 +204,29 @@ export function beginBookHandoff(source: HTMLElement) {
     if (host[HANDOFF_KEY] === handoff) delete host[HANDOFF_KEY];
   }
 
+  function startOpening(destination: BookRectangle) {
+    const bounds = openingBounds[profile];
+    const cover = silhouetteRect(book.getBoundingClientRect(), shut);
+    movement?.cancel();
+    place(frameRect(cover, bounds.closed));
+    sheet.style.backgroundImage = `url("${opening.image.src}")`;
+    book.dataset.bookHandoff = "opening";
+    book.dataset.bookPlayback = "composited";
+    openingStarted = performance.now();
+    handoff.align(destination);
+    playback = play(OPEN_MS).catch(cancel);
+  }
+
   function reveal() {
     if (!book.isConnected || openingReserved || fading) return;
     fading = true;
-    book.dataset.bookHandoff = "opening";
-    void book.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" })
-      .finished.then(cancel, cancel);
+    void (async () => {
+      await playback;
+      if (!book.isConnected) return;
+      book.dataset.bookHandoff = "opening";
+      await book.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" }).finished;
+      cancel();
+    })().catch(cancel);
   }
 
   const handoff: BookHandoff = {
@@ -208,7 +234,9 @@ export function beginBookHandoff(source: HTMLElement) {
     holdForAtlas() {
       if (!book.isConnected || arriving || openingReserved) return;
       arriving = true;
-      dockClosedBook();
+      // The book can open as soon as the route arrives, independently of GPU warmup.
+      if (opening.decoded) startOpening(bookArrivalFrame(window.innerWidth, window.innerHeight));
+      else dockClosedBook();
       window.clearTimeout(timeout);
       timeout = window.setTimeout(cancel, ATLAS_LIMIT_MS);
     },
@@ -220,25 +248,17 @@ export function beginBookHandoff(source: HTMLElement) {
       }
     },
     open(destination, ready, atlasProfile) {
-      if (!book.isConnected || profile !== atlasProfile || !opening.decoded || book.dataset.bookHandoff !== "closed" ||
+      if (!book.isConnected || profile !== atlasProfile || !opening.decoded ||
+        (!playback && book.dataset.bookHandoff !== "closed") ||
         destination.width <= 0 || destination.height <= 0) return;
       openingReserved = true;
       return (async () => {
         if (!await ready || !book.isConnected) { cancel(); return; }
         window.clearTimeout(timeout);
         timeout = window.setTimeout(cancel, OPEN_MS + 1500);
-        // Start the opening sheet at the currently visible cover. Align the final
-        // spread with the live camera throughout the motion, without a second dock.
-        const bounds = openingBounds[profile];
-        const cover = silhouetteRect(book.getBoundingClientRect(), shut);
-        movement?.cancel();
-        place(frameRect(cover, bounds.closed));
-        sheet.style.backgroundImage = `url("${opening.image.src}")`;
-        book.dataset.bookHandoff = "opening";
-        book.dataset.bookPlayback = "composited";
-        openingStarted = performance.now();
-        handoff.align(destination);
-        await play(OPEN_MS);
+        if (playback) handoff.align(destination);
+        else startOpening(destination);
+        await playback;
       })().catch(cancel);
     },
     reveal,

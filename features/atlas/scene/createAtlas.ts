@@ -13,7 +13,7 @@ import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
-import type { BookHandoff, BookRectangle } from "../bookHandoff";
+import { bookArrivalFrame, type BookHandoff, type BookRectangle } from "../bookHandoff";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
 
@@ -639,13 +639,14 @@ export function createAtlas(
     clearEntryFraming();
     const rect = surface.getBoundingClientRect();
     const bounds = bookBounds();
-    const portrait = camera.aspect <= .58;
+    const frame = bookArrivalFrame(rect.width, rect.height);
     // Keep the whole spread visible before blending into the world camera.
-    const zoom = Math.min(1, rect.width * (portrait ? .9 : .68) / bounds.width);
+    const zoom = frame.width / bounds.width;
     entryFraming = {
       zoom,
       x: ((bounds.left + bounds.width / 2 - rect.left) / rect.width - .5) * zoom,
-      y: ((bounds.top + bounds.height / 2 - rect.top) / rect.height - .5) * zoom - (portrait ? .16 : .18),
+      y: ((bounds.top + bounds.height / 2 - rect.top) / rect.height - .5) * zoom
+        - ((frame.top + frame.height / 2) / rect.height - .5),
     };
     applyEntryFraming(0);
   }
