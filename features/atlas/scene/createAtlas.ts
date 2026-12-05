@@ -284,6 +284,7 @@ export function createAtlas(
   let atmosphereTime = 0;
   let masteredAt: number | null = null;
   let introElapsed: number | null = null;
+  let openingFromLogin = false;
   let introStarts: { x: number; y: number }[] | null = null;
   let lastMotionFrame = 0;
   const motionQuality = { level: 0, slowFrames: 0, stableFrames: 0 };
@@ -354,7 +355,8 @@ export function createAtlas(
     if (interactive && !software) motionScale = sampleAtlasMotion(motionQuality, frameGap);
     if (introElapsed !== null) {
       // Catch up on slow frames without skipping the arrival after a GPU stall.
-      introElapsed += Math.min(frameGap, software ? 240 : 160);
+      const pace = openingFromLogin ? .72 + .28 * T.MathUtils.smootherstep(introElapsed, 780, 1150) : 1;
+      introElapsed += Math.min(frameGap, software ? 240 : 160) * pace;
       if (introElapsed >= ATLAS_INTRO_MS) finishIntro();
       else applyIntro(introElapsed);
     }
@@ -605,6 +607,7 @@ export function createAtlas(
     flight = null;
     selected = hovered = -1;
     previousOverview = null;
+    openingFromLogin = Boolean(alignEntryBook);
     introElapsed = 0;
     introStarts = null;
     for (const label of labels) {

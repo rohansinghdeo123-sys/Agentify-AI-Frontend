@@ -4,10 +4,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import localFont from "next/font/local";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ThemeToggle from "@/components/ThemeToggle";
 import { AlertState, AppIcon } from "@/components/ui/Polished";
-import { beginBookHandoff, getBookHandoff, preloadBookClose, type BookRectangle } from "@/features/atlas/bookHandoff";
+import { beginBookHandoff, getBookHandoff, preloadBookClose } from "@/features/atlas/bookHandoff";
 import { prepareJourneyAfterSignIn } from "@/features/learning-workspace/journeySession";
 import { primeBackend } from "@/lib/apiClient";
 import { readOtpInputDigits } from "@/lib/otpInput";
@@ -266,6 +266,7 @@ export default function LoginPage() {
   const [resendIn, setResendIn] = useState(0);
   const [shake, setShake] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [showSignedInStatus, setShowSignedInStatus] = useState(false);
   const otpInputRef = useRef<HTMLInputElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
   const phoneChoiceRef = useRef<HTMLButtonElement>(null);
@@ -274,7 +275,6 @@ export default function LoginPage() {
   const emailChoiceRef = useRef<HTMLButtonElement>(null);
   const restorePhoneChoice = useRef(false);
   const bookRef = useRef<HTMLDivElement>(null);
-  const bookPosition = useRef<BookRectangle | null>(null);
 
   const formattedPhone = useMemo(() => normalizePhoneNumber(phoneNumber), [phoneNumber]);
   const signInBlocked = Boolean(authSetupError);
@@ -282,6 +282,7 @@ export default function LoginPage() {
   const signupPanel = creatingAccount || Boolean(pendingEmailVerification);
   const emailForm = creatingAccount || useEmail;
   const signedInUserId = granted ? user?.uid : undefined;
+  const showSignedIn = granted && showSignedInStatus;
   const visibleAuthError =
     authSetupError ||
     authStartupMessage ||
@@ -291,24 +292,6 @@ export default function LoginPage() {
   useEffect(() => {
     primeBackend(backendURL);
   }, [backendURL]);
-
-  useLayoutEffect(() => {
-    const book = bookRef.current;
-    if (granted || !book) return;
-    const measure = () => {
-      const { left, top, width, height } = book.getBoundingClientRect();
-      bookPosition.current = { left, top: top + window.scrollY, width, height };
-    };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(book);
-    if (book.parentElement) observer?.observe(book.parentElement);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [granted]);
 
   useEffect(() => {
     const timer = window.setTimeout(preloadBookClose, 300);
@@ -323,13 +306,32 @@ export default function LoginPage() {
   useEffect(() => {
     if (!signedInUserId) return;
     prepareJourneyAfterSignIn(signedInUserId);
-    const book = bookPosition.current;
+    const book = bookRef.current;
+    let transition: ReturnType<typeof beginBookHandoff>;
     try {
-      if (book) beginBookHandoff({ ...book, top: book.top - window.scrollY });
+      if (book) transition = beginBookHandoff(book);
     } catch {
       getBookHandoff()?.cancel();
     }
-    router.replace("/dashboard");
+    if (!transition) {
+      setShowSignedInStatus(true);
+      router.replace("/dashboard");
+      return;
+    }
+
+    // Warm the route without tying the close to a fetch or to WebGL readiness.
+    router.prefetch("/dashboard");
+    let active = true;
+    let navigating = false;
+    void transition.closed.then(() => {
+      if (!active) return;
+      navigating = true;
+      router.replace("/dashboard");
+    });
+    return () => {
+      active = false;
+      if (!navigating) transition.cancel();
+    };
   }, [signedInUserId, router]);
 
   useEffect(() => {
@@ -521,9 +523,9 @@ export default function LoginPage() {
         <ThemeToggle compact />
       </header>
 
-      <main id="main-content" className="auth-center relative mx-auto flex w-full max-w-[48rem] flex-1 items-center justify-center px-5 py-7 sm:px-8 sm:py-10">
+      <main id="main-content" className={cn("auth-center relative mx-auto flex w-full flex-1 items-center justify-center px-5 py-7 sm:px-8 sm:py-10", styles.layout)}>
         <section aria-label="Sign in to AgentifyAI" className="auth-hero flex w-full flex-col items-center text-center">
-          {!granted ? (
+          {!showSignedIn ? (
             <>
               <LoginStudentBadge />
               <h1 className={cn("auth-title mt-5 max-w-[13ch] text-[2.7rem] font-medium leading-[1.02] sm:text-[3.65rem]", displayFont.className)}>
@@ -548,17 +550,18 @@ export default function LoginPage() {
             </>
           )}
 
-          <div className={styles.stage}>
+          <div className={styles.stage} data-login-confirmed={showSignedIn || undefined}>
             <div
-              data-auth-mode={granted ? undefined : signupPanel ? "signup" : "signin"}
-              data-auth-step={granted ? "complete" : otpSent ? "code" : usePhone ? "phone" : "methods"}
+              inert={granted && !showSignedIn}
+              data-auth-mode={showSignedIn ? undefined : signupPanel ? "signup" : "signin"}
+              data-auth-step={showSignedIn ? "complete" : otpSent ? "code" : usePhone ? "phone" : "methods"}
               className={cn(
-                "mt-7 w-full text-left",
-                granted ? "auth-login-panel max-w-[25rem] rounded-[1.65rem] p-5 sm:p-6" : styles.card,
+                "w-full text-left",
+                showSignedIn ? "auth-login-panel max-w-[25rem] rounded-[1.65rem] p-5 sm:p-6" : styles.card,
                 shake && "animate-shake",
               )}
             >
-              {granted ? (
+              {showSignedIn ? (
                 <div className="flex flex-col items-center py-5 text-center" role="status" aria-live="polite">
                   <span className="auth-success-badge flex h-14 w-14 items-center justify-center rounded-full">
                     <AppIcon name="check" className="h-6 w-6" />
@@ -805,7 +808,7 @@ export default function LoginPage() {
                   {usePhone ? <span key={otpSent ? "code" : "phone"} className="auth-page-edge" aria-hidden="true" /> : null}
                 </section>
               )}
-              {!granted && (
+              {!showSignedIn && (
                 <>
                   <div className={styles.sheet} aria-hidden="true" />
                   <div className={styles.welcome}>
@@ -824,10 +827,16 @@ export default function LoginPage() {
               )}
             </div>
 
-            {!granted && <div ref={bookRef} className={styles.book} data-login-atlas-book aria-hidden="true" />}
+            {!showSignedIn && (
+              <div className={styles.bookScene} aria-hidden="true">
+                <div ref={bookRef} className={styles.book} data-login-atlas-book />
+              </div>
+            )}
           </div>
 
-          {!granted ? (
+          {granted && !showSignedIn && <p className="sr-only" role="status">Signed in. Opening your study workspace.</p>}
+
+          {!showSignedIn ? (
             <>
               <LoginFeatures />
               <p className={cn("auth-legal mt-5 text-[11px] leading-5", styles.legal)}>

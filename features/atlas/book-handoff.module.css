@@ -3,14 +3,14 @@
   z-index: 55;
   pointer-events: none;
   background-repeat: no-repeat;
-  background-size: 500% 400%;
+  background-size: 700% 400%;
   transform-origin: top left;
 }
 
 .flight::after {
   content: "";
   position: absolute;
-  inset: 70% auto auto 53.8%;
+  inset: 70% auto auto 25.7%;
   width: 2px;
   height: 18%;
   border-radius: 50%;

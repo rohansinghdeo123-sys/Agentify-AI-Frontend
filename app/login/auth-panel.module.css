@@ -265,60 +265,87 @@
 
 .legal { order: 2; }
 
+.layout { max-width: 48rem; }
+
 .stage {
-  position: relative;
+  display: grid;
+  align-items: center;
+  justify-items: center;
   width: 100%;
   max-width: 43rem;
+  margin-top: 1.15rem;
+  gap: .85rem;
 }
 
-.stage > :global(.auth-login-panel) { margin-inline: auto; }
+.stage > .card { margin-top: 0; }
+
+.bookScene {
+  position: relative;
+  isolation: isolate;
+  grid-row: 1;
+  width: min(76%, 17rem);
+  pointer-events: none;
+}
+
+.bookScene::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -55% -6%;
+  background: radial-gradient(ellipse at center, var(--ds-accent-gold-soft), transparent 68%);
+}
 
 .book {
-  position: absolute;
-  z-index: 2;
-  inset-block-end: 1.1rem;
-  inset-inline-end: .8rem;
-  width: min(32%, 12rem);
-  aspect-ratio: 1238 / 287;
-  pointer-events: none;
-  background: url('/atlas/entry-book-light.webp') center / contain no-repeat;
-  filter: drop-shadow(0 .65rem .5rem #041c203b);
+  width: 100%;
+  aspect-ratio: 866 / 281;
+  background: url('/atlas/entry-book-facing-light.webp') center / contain no-repeat;
+  filter: drop-shadow(0 .85rem .75rem #041c2042);
 }
 
 :global([data-theme="dark"]) .book {
-  background-image: url('/atlas/entry-book-dark.webp');
-  filter: drop-shadow(0 .75rem .6rem #0009);
+  background-image: url('/atlas/entry-book-facing-dark.webp');
+  filter: drop-shadow(0 1rem .9rem #000a);
 }
 
 @media (min-width: 640px) {
   .stage { order: 1; }
 }
 
-@media (min-width: 672px) and (max-width: 1059px) {
-  .stage:has([data-auth-mode="signup"]) .book { inset-inline: .8rem auto; }
-}
+@media (min-width: 1024px) {
+  .layout { max-width: 80rem; }
 
-@media (min-width: 1060px) {
-  .book {
-    inset-block: 57% auto;
-    inset-inline: calc(100% - 3.5rem) auto;
-    width: min(33rem, calc((100vw - 43rem) / 2 + 2.35rem));
-    translate: 0 -50%;
+  .stage:not([data-login-confirmed]) {
+    grid-template-columns: minmax(33rem, 1.31fr) minmax(0, 1fr);
+    gap: clamp(1.65rem, 4vw, 4.25rem);
+    max-width: 75rem;
+    margin-top: 1.4rem;
   }
 
-  .stage:has([data-auth-mode="signup"]) .book {
-    inset-inline-start: calc(100% + .25rem);
-    width: min(33rem, calc((100vw - 43rem) / 2 - .75rem));
-  }
-}
+  .stage > .card { grid-area: 1 / 1; }
 
-@media (max-width: 671px) {
-  .stage .welcome { padding-inline-end: min(37%, 10rem); }
+  .bookScene {
+    grid-area: 1 / 2;
+    width: 100%;
+  }
 }
 
 @media (max-width: 639px) {
+  .layout :global(.auth-title) {
+    max-width: 16ch;
+    margin-top: .65rem !important;
+    font-size: clamp(1.95rem, 9.5vw, 2.6rem) !important;
+  }
+
+  .layout :global(.auth-lede) {
+    margin-top: .6rem !important;
+    line-height: 1.35rem !important;
+  }
+
+  .stage { margin-top: .95rem; }
+
+  .bookScene { width: min(76%, 14rem); }
+
   .card {
-    margin-top: 1rem;
     border-radius: 1.2rem;
   }
 
