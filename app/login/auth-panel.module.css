@@ -283,7 +283,7 @@
   position: relative;
   isolation: isolate;
   grid-row: 1;
-  width: min(76%, 17rem);
+  width: 100%;
   pointer-events: none;
 }
 
@@ -291,31 +291,31 @@
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -55% -6%;
+  inset: -12% -5%;
   background: radial-gradient(ellipse at center, var(--ds-accent-gold-soft), transparent 68%);
 }
 
 .book {
   width: 100%;
-  aspect-ratio: 866 / 281;
-  background: url('/atlas/entry-book-facing-light.webp') center / contain no-repeat;
-  filter: drop-shadow(0 .85rem .75rem #041c2042);
+  aspect-ratio: 944 / 626;
+  background: url('/atlas/entry-book-upright-light.webp') center / contain no-repeat;
+  filter: drop-shadow(0 1rem .9rem #041c2042);
 }
 
 :global([data-theme="dark"]) .book {
-  background-image: url('/atlas/entry-book-facing-dark.webp');
+  background-image: url('/atlas/entry-book-upright-dark.webp');
   filter: drop-shadow(0 1rem .9rem #000a);
 }
 
-@media (min-width: 640px) {
+@media (min-width: 640px) and (orientation: landscape) {
   .stage { order: 1; }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (orientation: landscape) {
   .layout { max-width: 80rem; }
 
   .stage:not([data-login-confirmed]) {
-    grid-template-columns: minmax(33rem, 1.31fr) minmax(0, 1fr);
+    grid-template-columns: minmax(33rem, 1.08fr) minmax(0, 1fr);
     gap: clamp(1.65rem, 4vw, 4.25rem);
     max-width: 75rem;
     margin-top: 1.4rem;
@@ -326,6 +326,13 @@
   .bookScene {
     grid-area: 1 / 2;
     width: 100%;
+  }
+}
+
+@media (orientation: portrait) {
+  .layout {
+    align-items: flex-start !important;
+    padding-block-start: .8rem !important;
   }
 }
 
@@ -343,8 +350,6 @@
 
   .stage { margin-top: .95rem; }
 
-  .bookScene { width: min(76%, 14rem); }
-
   .card {
     border-radius: 1.2rem;
   }
@@ -360,6 +365,22 @@
     grid-row: 1;
     padding-block: .95rem;
   }
+}
+
+@media (max-width: 360px) and (max-height: 720px) {
+  .header {
+    min-height: 3.8rem !important;
+    padding-block: .45rem !important;
+  }
+
+  .layout { padding-block-start: .55rem !important; }
+
+  .stage {
+    gap: .45rem;
+    margin-top: .6rem;
+  }
+
+  .bookScene { width: 82%; }
 }
 
 @media (min-width: 42rem) {

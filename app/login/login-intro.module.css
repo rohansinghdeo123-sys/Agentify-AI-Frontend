@@ -93,6 +93,10 @@
   .features { order: 1; }
 }
 
+@media (orientation: portrait) {
+  .features { order: 1; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   :global(html:not([data-motion="reduced"])) .letter {
     --letter-delay: calc(45ms + var(--letter-order) * var(--letter-step));

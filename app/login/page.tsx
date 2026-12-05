@@ -518,7 +518,7 @@ export default function LoginPage() {
     <div className="auth-scene auth-scene-final flex min-h-[100dvh] flex-col antialiased">
       <div className="auth-final-backdrop" aria-hidden="true" />
 
-      <header className="auth-header-final flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6 lg:px-12">
+      <header className={cn("auth-header-final flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6 lg:px-12", styles.header)}>
         <LoginBrand />
         <ThemeToggle compact />
       </header>

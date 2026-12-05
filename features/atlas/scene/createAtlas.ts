@@ -13,7 +13,7 @@ import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
-import type { BookRectangle } from "../bookHandoff";
+import type { BookHandoff, BookRectangle } from "../bookHandoff";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
 
@@ -35,10 +35,7 @@ export type AtlasRuntime = {
 type JourneyOptions = {
   onIntroChange: (playing: boolean) => void;
   onSelect: (id: Destination) => void;
-  entryBook?: {
-    closed: Promise<void>;
-    align: (bounds: BookRectangle) => void;
-  };
+  entryBook?: BookHandoff;
 };
 
 function makeFocusPass(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
@@ -285,6 +282,9 @@ export function createAtlas(
   let masteredAt: number | null = null;
   let introElapsed: number | null = null;
   let openingFromLogin = false;
+  let openingOffCanvas = false;
+  let bookAlreadyOpen = false;
+  let revealBookOnFrame = false;
   let introStarts: { x: number; y: number }[] | null = null;
   let lastMotionFrame = 0;
   const motionQuality = { level: 0, slowFrames: 0, stableFrames: 0 };
@@ -321,8 +321,8 @@ export function createAtlas(
 
   function applyIntro(elapsed: number, moveCamera = true) {
     const progress = Math.min(1, elapsed / ATLAS_REVEAL_MS);
-    const open = T.MathUtils.smootherstep(progress, .02, .51);
-    spine.unfold(open, T.MathUtils.smootherstep(progress, .20, .68));
+    const open = bookAlreadyOpen ? 1 : T.MathUtils.smootherstep(progress, .02, .51);
+    spine.unfold(open, bookAlreadyOpen ? 1 : T.MathUtils.smootherstep(progress, .20, .68));
     const rise = T.MathUtils.smootherstep(progress, .34, .89);
     world.visible = progress >= .34;
     world.scale.set(.65 + .35 * rise, (.035 + .965 * rise) * profileRise, .79 + .21 * rise);
@@ -347,16 +347,18 @@ export function createAtlas(
   function draw(now: number) {
     queued = 0;
     if (disposed || paused || document.hidden) return;
-    const moving = introElapsed !== null || flight !== null;
+    const introMoving = introElapsed !== null && !openingOffCanvas;
+    const moving = introMoving || flight !== null;
     const interactive = moving || orbiting;
     const frameGap = lastMotionFrame ? Math.max(0, now - lastMotionFrame) : 0;
     const delta = cinematicDelta(lastMotionFrame, now, software);
     lastMotionFrame = interactive ? now : 0;
     if (interactive && !software) motionScale = sampleAtlasMotion(motionQuality, frameGap);
-    if (introElapsed !== null) {
-      // Catch up on slow frames without skipping the arrival after a GPU stall.
-      const pace = openingFromLogin ? .72 + .28 * T.MathUtils.smootherstep(introElapsed, 780, 1150) : 1;
-      introElapsed += Math.min(frameGap, software ? 240 : 160) * pace;
+    if (introElapsed !== null && introMoving) {
+      // Keep a cold-login GPU stall from skipping a visible part of the reveal.
+      const maxStep = openingFromLogin ? 50 : software ? 240 : 160;
+      const pace = openingFromLogin && !bookAlreadyOpen ? .72 + .28 * T.MathUtils.smootherstep(introElapsed, 780, 1150) : 1;
+      introElapsed += Math.min(frameGap, maxStep) * pace;
       if (introElapsed >= ATLAS_INTRO_MS) finishIntro();
       else applyIntro(introElapsed);
     }
@@ -374,7 +376,7 @@ export function createAtlas(
         }
       }
     }
-    const atmospheric = !reduced && (moving || now < ambienceUntil);
+    const atmospheric = !openingOffCanvas && !reduced && (moving || now < ambienceUntil);
     const frameSeconds = Math.min(.045, (now - (lastFrame || now)) / 1000);
     if (atmospheric) atmosphereTime += frameSeconds;
     lastFrame = now;
@@ -403,7 +405,7 @@ export function createAtlas(
       lamps[index].intensity = 15 + 21 * energy;
     });
     try {
-      syncResolution(introElapsed !== null || flight !== null || orbiting);
+      syncResolution(introMoving || openingOffCanvas || flight !== null || orbiting);
       renderScene();
       if (!presented) {
         presented = true;
@@ -411,12 +413,16 @@ export function createAtlas(
         lastMotionFrame = 0;
         resolveReady(true);
       }
+      if (revealBookOnFrame) {
+        revealBookOnFrame = false;
+        journey.entryBook?.finishOpening();
+      }
     } catch {
       renderFailed();
       return;
     }
     if (markerFrames || (introElapsed === null && (moving || labelsDirty))) projectLabels(markerFrames);
-    if (introElapsed !== null || flight || atmospheric) invalidate();
+    if ((introElapsed !== null && !openingOffCanvas) || flight || atmospheric) invalidate();
   }
 
   function renderScene() {
@@ -430,6 +436,7 @@ export function createAtlas(
 
   function renderFailed() {
     paused = true;
+    if (openingOffCanvas || revealBookOnFrame) stopEntryOpening();
     resolveReady(false);
     onAvailabilityChange(false);
   }
@@ -525,6 +532,7 @@ export function createAtlas(
     const framing = overviewCamera(width, height);
     const newPose = !homeEye.equals(projected.set(...framing.eye)) || profileRise !== framing.rise;
     const aspectChanged = Math.abs(camera.aspect - width / height) > .02;
+    const orientationChanged = (camera.aspect > 1) !== (width > height);
     homeEye.set(...framing.eye);
     homeTarget.set(...framing.target);
     profileRise = framing.rise;
@@ -537,6 +545,7 @@ export function createAtlas(
     camera.aspect = width / height;
     camera.fov = framing.fov;
     camera.updateProjectionMatrix();
+    if (openingOffCanvas && orientationChanged) journey.entryBook?.cancel();
     coarse = matchMedia("(pointer: coarse)").matches || width < 900;
     resolution = 0;
     if (coarse && focusPass) {
@@ -571,9 +580,8 @@ export function createAtlas(
     invalidate();
   }
 
-  let alignEntryBook = journey.entryBook?.align;
-  function alignClosedBook() {
-    if (!alignEntryBook) return;
+  let entryBook = journey.entryBook;
+  function bookBounds(): BookRectangle {
     spine.group.updateWorldMatrix(true, true);
     camera.updateMatrixWorld();
     const bounds = new T.Box2();
@@ -589,13 +597,43 @@ export function createAtlas(
       }
     });
     const surfaceRect = surface.getBoundingClientRect();
-    alignEntryBook({
+    return {
       left: surfaceRect.left + (bounds.min.x + 1) * surfaceRect.width / 2,
       top: surfaceRect.top + (1 - bounds.max.y) * surfaceRect.height / 2,
       width: (bounds.max.x - bounds.min.x) * surfaceRect.width / 2,
       height: (bounds.max.y - bounds.min.y) * surfaceRect.height / 2,
+    };
+  }
+
+  function stopEntryOpening() {
+    openingOffCanvas = false;
+    revealBookOnFrame = false;
+    spine.group.visible = true;
+    journey.entryBook?.cancel();
+  }
+
+  function presentEntryBook() {
+    const handoff = entryBook;
+    entryBook = undefined;
+    if (!handoff) return;
+    spine.unfold(1, 1);
+    const opening = handoff.open(bookBounds(), ready);
+    if (!opening) {
+      spine.unfold(0, 0);
+      handoff.align(bookBounds());
+      return;
+    }
+    openingOffCanvas = true;
+    bookAlreadyOpen = true;
+    spine.group.visible = false;
+    void opening.then(() => {
+      if (!openingOffCanvas || disposed || paused) return;
+      openingOffCanvas = false;
+      spine.group.visible = true;
+      lastMotionFrame = 0;
+      revealBookOnFrame = true;
+      invalidate();
     });
-    alignEntryBook = undefined;
   }
 
   function playIntro() {
@@ -607,7 +645,8 @@ export function createAtlas(
     flight = null;
     selected = hovered = -1;
     previousOverview = null;
-    openingFromLogin = Boolean(alignEntryBook);
+    openingFromLogin = Boolean(entryBook);
+    bookAlreadyOpen = false;
     introElapsed = 0;
     introStarts = null;
     for (const label of labels) {
@@ -621,7 +660,7 @@ export function createAtlas(
     lastMotionFrame = 0;
     controls.enabled = false;
     applyIntro(0);
-    alignClosedBook();
+    presentEntryBook();
     invalidate();
     journey.onIntroChange(true);
   }
@@ -629,6 +668,7 @@ export function createAtlas(
   function finishIntro(moveCamera = true) {
     introRequested = false;
     if (introElapsed === null) return;
+    if (openingOffCanvas || revealBookOnFrame) stopEntryOpening();
     introElapsed = null;
     introStarts = null;
     lastMotionFrame = 0;
@@ -904,6 +944,7 @@ export function createAtlas(
     finishIntro,
     dispose() {
       disposed = true;
+      if (openingOffCanvas || revealBookOnFrame) stopEntryOpening();
       window.clearTimeout(warmupTimer);
       resolveReady(false);
       if (queued) cancelAnimationFrame(queued);

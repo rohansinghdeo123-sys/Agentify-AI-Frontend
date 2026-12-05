@@ -35,6 +35,20 @@ test("the day and night toggle slides, persists, and supports reduced motion", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
 
+test("the upright book fills the Login card width in a tall desktop-mode viewport", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 980, height: 1900 });
+  await page.goto("/login");
+  const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+  const book = page.locator("[data-login-atlas-book]");
+  const bookBox = (await book.boundingBox())!;
+  const form = (await page.locator('[data-auth-mode="signin"]').boundingBox())!;
+  expect(title.y).toBeLessThan(190);
+  expect(bookBox.width).toBeGreaterThanOrEqual(form.width * .95);
+  expect(bookBox.height).toBeGreaterThanOrEqual(form.height * .9);
+  expect(bookBox.y + bookBox.height).toBeLessThan(form.y);
+  await page.screenshot({ path: testInfo.outputPath("login-desktop-mode.png"), animations: "disabled" });
+});
+
 test("login OTP slots and resend clock stay in sync with the phone flow", async ({ page, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 660 });
   await page.addInitScript(() => {
@@ -199,7 +213,7 @@ for (const theme of ["light", "dark"] as const) {
   test(`login phone form stays readable and keyboard accessible in ${theme}`, async ({ page, isMobile }, testInfo) => {
     await page.addInitScript((value) => localStorage.setItem("agentify-theme", value), theme);
     await page.goto("/login");
-    await expect(page.getByText("Personal agent", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Personal agent/ })).toBeVisible();
     const logo = page.getByRole("link", { name: "AgentifyAI home" }).locator('[data-state="thinking"]');
     await expect(logo.locator(".chat-logo-sweep")).toHaveCSS("animation-name", "chat-logo-sweep");
     await page.getByRole("button", { name: "Continue with phone" }).click();

@@ -143,7 +143,7 @@ test("a returning email user can request a reset and sign in", async ({ page, is
     });
   });
   if (isMobile) await page.emulateMedia({ reducedMotion: "reduce" });
-  else await page.route("**/atlas/entry-book-fold-*.webp", (route) => route.abort());
+  else await page.route("**/atlas/entry-book-shut-*.webp", (route) => route.abort());
   await page.goto("/login");
   await page.getByRole("button", { name: "Sign in with email" }).click();
   const emailInput = page.getByLabel("Email address");
@@ -164,15 +164,25 @@ test("a returning email user can request a reset and sign in", async ({ page, is
 });
 
 test.describe("login book handoff", () => {
-  test("the front-facing book closes on Login before the 3D Atlas opens", async ({ page, isMobile }, testInfo) => {
+  test("the upright book closes on Login, opens smoothly, and hands off to the 3D Atlas", async ({ page, isMobile }, testInfo) => {
     test.setTimeout(120_000);
     await mockEmailAccount(page, true);
     const theme = isMobile ? "dark" : "light";
     await page.addInitScript((value) => {
       localStorage.setItem("agentify-theme", value);
       const seen = new Map<string, string>();
+      let started: number | undefined;
+      let openingStarted: number | undefined;
       const remember = (element: HTMLElement) => {
         const phase = element.dataset.bookHandoff;
+        if (phase === "closing" && started === undefined) started = performance.now();
+        if (phase === "closed" && started !== undefined && !seen.has(phase)) {
+          document.documentElement.dataset.testCloseDuration = String(Math.round(performance.now() - started));
+        }
+        if (element.dataset.bookPlayback) {
+          openingStarted ??= performance.now();
+          document.documentElement.dataset.testPlayback = element.dataset.bookPlayback;
+        }
         if (phase && !seen.has(phase)) seen.set(phase, location.pathname);
       };
       const observer = new MutationObserver((records) => {
@@ -181,27 +191,33 @@ test.describe("login book handoff", () => {
           for (const node of record.addedNodes) {
             if (node instanceof HTMLElement) remember(node);
           }
+          for (const node of record.removedNodes) {
+            if (node instanceof HTMLElement && node.dataset.bookPlayback && openingStarted !== undefined) {
+              document.documentElement.dataset.testOpenDuration = String(Math.round(performance.now() - openingStarted));
+            }
+          }
         }
         if (seen.size) document.documentElement.dataset.testBookStages = [...seen.entries()]
           .map(([phase, path]) => `${phase}:${path}`).join(",");
       });
-      observer.observe(document, { childList: true, subtree: true, attributeFilter: ["data-book-handoff"] });
+      observer.observe(document, { childList: true, subtree: true, attributeFilter: ["data-book-handoff", "data-book-playback"] });
     }, theme);
-    const sprite = page.waitForResponse((response) => response.url().endsWith(`/atlas/entry-book-fold-${theme}.webp`) && response.ok());
+    const sprite = page.waitForResponse((response) => response.url().endsWith(`/atlas/entry-book-shut-${theme}.webp`) && response.ok());
     await page.goto("/login");
     const book = page.locator("[data-login-atlas-book]");
     await expect(book).toBeVisible();
     await expect(book).toHaveCSS("pointer-events", "none");
-    await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-facing-${theme}\\.webp`));
+    await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-upright-${theme}\\.webp`));
     const bookRect = (await book.boundingBox())!;
     const formRect = (await page.locator('[data-auth-mode="signin"]').boundingBox())!;
     if (isMobile) {
       expect(bookRect.y + bookRect.height).toBeLessThan(formRect.y);
-      expect(bookRect.width).toBeGreaterThan(190);
+      expect(bookRect.width).toBeGreaterThanOrEqual(formRect.width * .9);
     } else {
       expect(bookRect.x).toBeGreaterThan(formRect.x + formRect.width);
       expect(bookRect.width).toBeGreaterThan(380);
     }
+    expect(bookRect.height).toBeGreaterThan(bookRect.width * .6);
     await (await sprite).finished();
     await page.screenshot({ path: testInfo.outputPath(`entry-book-${theme}.png`), fullPage: true, animations: "disabled" });
 
@@ -219,11 +235,23 @@ test.describe("login book handoff", () => {
       .getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", /^closing:\/login,closed:\/login/);
+    expect(Number(await page.locator("html").getAttribute("data-test-close-duration"))).toBeGreaterThanOrEqual(950);
     await expect(page).toHaveURL(/\/dashboard$/);
     const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
     await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
     await expect(atlas.getByRole("button", { name: "Skip intro" })).toBeVisible();
-    if (nativeWebGL) await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", "closing:/login,closed:/login,opening:/dashboard");
+    if (nativeWebGL) {
+      await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", "closing:/login,closed:/login,opening:/dashboard");
+      await expect(page.locator("html")).toHaveAttribute("data-test-playback", "composited");
+      if (isMobile) {
+        const viewport = page.viewportSize()!;
+        await page.setViewportSize({ width: viewport.width, height: viewport.height - 48 });
+      }
+    }
+    await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
+    if (nativeWebGL) {
+      expect(Number(await page.locator("html").getAttribute("data-test-open-duration"))).toBeGreaterThanOrEqual(1100);
+    }
     await atlas.getByRole("button", { name: "Skip intro" }).click();
     await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible();
     await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
