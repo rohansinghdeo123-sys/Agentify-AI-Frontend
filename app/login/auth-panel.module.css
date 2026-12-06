@@ -374,13 +374,19 @@
 }
 
 @media (max-width: 767px) {
+  .stage { --phone-book-width: clamp(9.5rem, 47vw, 13rem); }
+
   .stage:not([data-login-confirmed]) {
     justify-items: start;
-    padding-block: clamp(2.5rem, 12vw, 4.25rem) 1.1rem;
+    padding-block: calc(var(--phone-book-width) * .89) 1.1rem;
   }
 
   .stage > .card { width: calc(100% - clamp(2.25rem, 10vw, 3.1rem)); }
-  .book { inset-inline-end: -.45rem; }
+  .book {
+    inset-block-start: -.35rem;
+    inset-inline-end: -.45rem;
+    width: var(--phone-book-width);
+  }
 }
 
 @media (orientation: portrait) {

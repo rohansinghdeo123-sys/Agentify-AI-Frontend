@@ -102,37 +102,60 @@ function tree(parent: T.Object3D, p: Palette, foliage: Foliage[], origin: Point,
   }
 }
 
-function leafTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  ctx.fillStyle = "#dededb";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const rng = randomFor(1717);
-  for (let i = 0; i < 670; i++) {
-    const shade = Math.round(177 + rng() * 77);
-    ctx.fillStyle = `rgb(${shade}, ${shade}, ${shade})`;
-    ctx.beginPath();
-    ctx.ellipse(rng() * 128, rng() * 128, 1 + rng() * 4.2, .35 + rng() * 1.5, rng() * Math.PI, 0, Math.PI * 2);
-    ctx.fill();
+function canopyRadius(x: number, y: number, z: number) {
+  return 1 + .14 * Math.cos(6 * x + 5 * y) * Math.sin(7 * z - 2 * y)
+    + .052 * Math.sin(15 * x - 8 * z + 11 * y) * Math.cos(13 * z + 9 * y);
+}
+
+function outerLeaves(compact: boolean) {
+  const random = randomFor(1717);
+  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+  const count = compact ? 28 : 43;
+  for (let i = 0; i < count; i++) {
+    const y = -.61 + 1.59 * (i + random()) / count;
+    const angle = i * 2.39996 + random() * .42;
+    const radius = Math.sqrt(1 - y * y);
+    const normal = new T.Vector3(radius * Math.cos(angle), y, radius * Math.sin(angle));
+    const center = normal.clone().multiplyScalar(canopyRadius(normal.x, normal.y, normal.z) + .024);
+    const axis = new T.Vector3(-Math.sin(angle), 0, Math.cos(angle)).applyAxisAngle(normal, random() * 2.6);
+    const across = new T.Vector3().crossVectors(normal, axis);
+    const length = .27 + random() * .18;
+    const width = length * (.28 + random() * .09);
+    const shade = .59 + .23 * random() + .18 * T.MathUtils.smoothstep(y, -.65, .92);
+    const blade = [
+      [center.clone().addScaledVector(axis, -length * .54).addScaledVector(normal, -.062), shade * .7],
+      [center.clone().addScaledVector(across, width).addScaledVector(normal, .037), shade * .85],
+      [center.clone().addScaledVector(axis, length * .64).addScaledVector(normal, .074 + random() * .074), shade],
+      [center.clone().addScaledVector(across, -width).addScaledVector(normal, .028), shade * .76],
+      [center.clone().addScaledVector(normal, .10), shade * 1.13],
+    ] as const;
+    const offset = positions.length / 3;
+    for (const [point, tint] of blade) {
+      positions.push(point.x, point.y, point.z);
+      colors.push(tint, tint, tint);
+    }
+    indices.push(offset, offset + 4, offset + 1, offset + 1, offset + 4, offset + 2,
+      offset + 2, offset + 4, offset + 3, offset + 3, offset + 4, offset);
   }
-  const texture = new T.CanvasTexture(canvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  return texture;
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 function plant(parent: T.Object3D, items: Foliage[], compact: boolean) {
-  const geometry = new T.IcosahedronGeometry(1, compact ? 2 : 4);
+  const geometry = new T.IcosahedronGeometry(1, compact ? 2 : 3);
   const positions = geometry.getAttribute("position");
   const colors: number[] = [];
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
     const lobes = Math.cos(6 * x + 5 * y) * Math.sin(7 * z - 2 * y);
     const tips = Math.sin(21 * x - 15 * z + 17 * y) * Math.cos(17 * z + 12 * y);
-    const irregularity = 1 + .16 * lobes + .06 * tips;
+    const irregularity = canopyRadius(x, y, z);
     positions.setXYZ(i, x * irregularity, y * irregularity, z * irregularity);
-    const shade = .62 + .35 * T.MathUtils.smoothstep(y, -.73, .90) + .11 * lobes + .078 * tips;
+    const shade = .53 + .39 * T.MathUtils.smoothstep(y, -.73, .90) + .12 * lobes + .055 * tips;
     colors.push(shade, shade, shade);
   }
   geometry.computeVertexNormals();
@@ -144,7 +167,7 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean) {
     normals.setXYZ(i, smooth.x, smooth.y, smooth.z);
   }
   const foliageMaterial = material(0xffffff, .91);
-  foliageMaterial.map = leafTexture();
+  foliageMaterial.side = T.DoubleSide;
   foliageMaterial.vertexColors = true;
   const wind = { value: 0 };
   foliageMaterial.onBeforeCompile = (shader) => {
@@ -161,6 +184,7 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean) {
     `);
   };
   const canopy = new T.InstancedMesh(geometry, foliageMaterial, items.length);
+  const leaves = new T.InstancedMesh(outerLeaves(compact), foliageMaterial, items.length);
   const transform = new T.Object3D();
   items.forEach((item, i) => {
     transform.position.copy(item.center);
@@ -169,8 +193,10 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean) {
     transform.updateMatrix();
     canopy.setMatrixAt(i, transform.matrix);
     canopy.setColorAt(i, item.color);
+    leaves.setMatrixAt(i, transform.matrix);
+    leaves.setColorAt(i, item.color);
   });
-  parent.add(canopy);
+  parent.add(canopy, leaves);
   return wind;
 }
 

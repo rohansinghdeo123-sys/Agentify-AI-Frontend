@@ -1,6 +1,7 @@
 import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Point } from "./layout";
-import { mesh } from "./primitives";
+import { mesh, randomFor } from "./primitives";
 
 type Cascade = {
   lip: Point;
@@ -22,19 +23,32 @@ const CASCADES: Cascade[] = [
 ];
 
 const WATER_VERTEX = `
+  uniform float time;
   attribute float streamSeed;
+  attribute float streamLayer;
   varying vec2 vUv;
   varying float vSeed;
+  varying float vLayer;
+  varying vec3 vNormal;
   void main() {
     vUv = uv;
     vSeed = streamSeed;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+    vLayer = streamLayer;
+    vNormal = normalize(normalMatrix * normal);
+    float loose = smoothstep(.09, .97, uv.y);
+    float wave = sin(uv.y * 16. - time * 7.4 + streamSeed);
+    vec3 displaced = position;
+    displaced.x += .071 * wave * loose;
+    displaced.z += .052 * sin(uv.y * 12. - time * 5.2 + streamSeed) * loose;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.);
   }
 `;
 
 const WATER_FRAGMENT = `
   varying vec2 vUv;
   varying float vSeed;
+  varying float vLayer;
+  varying vec3 vNormal;
   uniform float time;
   uniform float daylight;
 
@@ -53,26 +67,27 @@ const WATER_FRAGMENT = `
 
   void main() {
     float depth = vUv.y;
-    float current = pow(depth, .74) - time * (.39 + .22 * fract(vSeed));
-    float lateral = vUv.x + .026 * sin(depth * 8.6 + vSeed);
-    float body = noise(vec2(lateral * 5.4 + vSeed, current * 2.9));
-    float fold = noise(vec2(lateral * 13. + body * .64, current * 4.1 + vSeed * 2.));
-    float threads = noise(vec2(lateral * 29. + body * 1.6, current * 8.7 - vSeed));
-    float crest = 1. - smoothstep(.02, .23, depth);
-    float plume = smoothstep(.73, 1., depth);
-    float ripple = smoothstep(.49, .89, fold * .56 + threads * .44);
-    float foam = clamp(.09 + ripple * .53 + crest * (.25 + body * .28) + plume * .23, 0., 1.);
+    float current = sqrt(depth * .94 + .06) - time * (.43 + .15 * fract(vSeed));
+    float lateral = vUv.x + .043 * sin(depth * 8.6 + vSeed);
+    float body = noise(vec2(lateral * 6. + vSeed, current * 3.7));
+    float fold = noise(vec2(lateral * 14. + body * 1.4, current * 5.8 + vSeed * 2.));
+    float threads = noise(vec2(lateral * 37. + body * 2.4, current * 11. - vSeed));
+    float crest = 1. - smoothstep(.03, .21, depth);
+    float plume = smoothstep(.59, 1., depth);
+    float ripple = smoothstep(.50, .85, fold * .59 + threads * .41);
+    float foam = clamp(ripple * .57 + crest * (.24 + fold * .44) + plume * threads * .42, 0., 1.);
+    float rim = pow(1. - abs(normalize(vNormal).z), 2.);
 
-    vec3 trough = mix(vec3(.08,.31,.36), vec3(.19,.47,.51), daylight);
-    vec3 lit = mix(vec3(.49,.80,.82), vec3(.58,.86,.88), daylight);
-    vec3 spume = mix(vec3(.76,.94,.93), vec3(.94,.98,.96), daylight);
-    vec3 water = mix(trough, lit, .38 + body * .27 + fold * .15);
+    vec3 trough = mix(vec3(.07,.30,.34), vec3(.13,.39,.43), daylight);
+    vec3 lit = mix(vec3(.42,.78,.82), vec3(.51,.84,.87), daylight);
+    vec3 spume = mix(vec3(.77,.94,.94), vec3(.94,.98,.97), daylight);
+    vec3 water = mix(trough, lit, clamp(.16 + body * .43 + fold * .21 + rim * .33, 0., 1.));
     vec3 color = mix(water, spume, foam);
 
-    float margin = mix(.045, .14, plume) + (body - .5) * .075;
-    float edge = smoothstep(margin, margin + .16, min(vUv.x, 1. - vUv.x));
-    float tail = 1. - smoothstep(.89 + fold * .06, 1., depth);
-    float alpha = edge * tail * (.55 + .27 * body + .16 * foam);
+    float margin = mix(.007, .12, plume) + (body - .5) * .11;
+    float edge = smoothstep(margin, margin + .23, min(vUv.x, 1. - vUv.x));
+    float tail = 1. - smoothstep(.74 + fold * .19, 1., depth);
+    float alpha = edge * tail * (.29 + .39 * body + .24 * foam) * mix(.91, .68, vLayer);
     gl_FragColor = sRGBTransferEOTF(vec4(color, alpha));
     #include <colorspace_fragment>
   }
@@ -82,29 +97,98 @@ const runoffReach = .71;
 
 function waterfall(parent: T.Object3D, cascade: Cascade, material: T.Material, index: number, compact: boolean) {
   const { lip, width, drop, angle, tributary } = cascade;
-  const geometry = new T.PlaneGeometry(width, drop, compact ? 7 : 12, compact ? 17 : 24);
-  const positions = geometry.getAttribute("position");
-  const uv = geometry.getAttribute("uv");
-  const seeds = new Float32Array(positions.count).fill(2.27 * (index + 1));
-  const seed = seeds[0];
-  for (let i = 0; i < positions.count; i++) {
-    const u = uv.getX(i);
-    const t = 1 - uv.getY(i);
-    const bend = T.MathUtils.smoothstep(t, 0, .24);
-    const edgeRipple = .039 * Math.sin(t * 15.4 + seed);
-    const spread = .91 + (tributary ? .12 : .18) * t + .43 * t ** 5 + edgeRipple;
-    const sway = (Math.sin(t * 4.8 + seed) - Math.sin(seed)) * .059;
-    const x = ((u - .5) * spread + sway) * width;
-    // Tuck the rounded head into the shelf before the water clears the cliff.
-    const z = -.27 + bend * .51 + (runoffReach - .24) * t ** 4
-      + .072 * Math.sin(u * 8 + t * 10.1 + seed) * bend;
-    const y = .052 - (drop + .052) * t ** 1.16;
-    positions.setXYZ(i, x, y, z);
-    uv.setY(i, t);
-  }
-  geometry.setAttribute("streamSeed", new T.BufferAttribute(seeds, 1));
+  // Two narrow, convex channels roll over the front of the wider main flow.
+  const layers = [[0, 1, 0], [-.20, .48, .19], [.18, .43, .23]].map(([offset, size, lead], layer) => {
+    const columns = layer === 0 ? 12 : 6;
+    const geometry = new T.PlaneGeometry(width, drop, columns, compact ? 22 : 30);
+    const positions = geometry.getAttribute("position");
+    const uv = geometry.getAttribute("uv");
+    const seed = 2.27 * (index + 1) + layer * 1.69;
+    for (let i = 0; i < positions.count; i++) {
+      const u = uv.getX(i);
+      const t = 1 - uv.getY(i);
+      const bend = T.MathUtils.smoothstep(t, 0, .21);
+      const spread = .91 + (tributary ? .12 : .18) * t + .46 * t ** 4;
+      const sway = .095 * (Math.sin(t * 7.8 + seed) - Math.sin(seed) * (1 - bend));
+      const x = ((u - .5) * spread * size + offset + sway * bend) * width;
+      const bulge = Math.sin(u * Math.PI) * (.15 + .064 * Math.sin(t * 10.1 + seed));
+      const z = -.27 + bend * (.51 + lead + bulge) + (runoffReach - .24) * t ** 4;
+      const y = .052 - (drop + .052) * t ** 1.16;
+      positions.setXYZ(i, x, y, z);
+      uv.setY(i, t);
+    }
+    geometry.computeVertexNormals();
+    geometry.setAttribute("streamSeed", new T.BufferAttribute(new Float32Array(positions.count).fill(seed), 1));
+    geometry.setAttribute("streamLayer", new T.BufferAttribute(new Float32Array(positions.count).fill(layer / 2), 1));
+    return geometry;
+  });
+  const geometry = mergeGeometries(layers);
+  layers.forEach((layer) => layer.dispose());
   const stream = mesh(parent, geometry, material, lip);
   stream.rotation.y = angle;
+}
+
+function spray(parent: T.Object3D, compact: boolean, waterTime: { value: number }, daylight: { value: number }) {
+  const random = randomFor(613);
+  const positions: number[] = [], scattering: number[] = [], phases: number[] = [];
+  for (const { lip, width, drop, angle, tributary } of CASCADES) {
+    const count = tributary ? 18 : compact ? 41 : 62;
+    for (let i = 0; i < count; i++) {
+      const atBase = i % 3 !== 0;
+      const reach = atBase ? runoffReach + .14 : .23;
+      positions.push(lip[0] + Math.sin(angle) * reach, lip[1] - (atBase ? drop - .10 : .34),
+        lip[2] + Math.cos(angle) * reach);
+      scattering.push(width * (random() - .5) * (atBase ? 2.35 : 1.12), random(), Number(atBase));
+      phases.push(random());
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("scattering", new T.Float32BufferAttribute(scattering, 3));
+  geometry.setAttribute("phase", new T.Float32BufferAttribute(phases, 1));
+  const height = { value: 1 };
+  const material = new T.ShaderMaterial({
+    uniforms: { time: waterTime, daylight, height },
+    vertexShader: `
+      uniform float time;
+      uniform float height;
+      attribute vec3 scattering;
+      attribute float phase;
+      varying float opacity;
+      void main() {
+        float base = scattering.z;
+        float age = fract(phase + time * mix(1.46, .58 + scattering.y * .49, base));
+        vec3 point = position;
+        point.x += scattering.x * (.42 + age * .9);
+        point.y += mix(-age * age * .93, sin(age * 3.14159) * (.26 + scattering.y * .49), base);
+        point.z += age * (.09 + scattering.y * mix(.39, .92, base));
+        vec4 view = modelViewMatrix * vec4(point, 1.);
+        gl_Position = projectionMatrix * view;
+        float radius = (.019 + scattering.y * .032) * (1. + base * age * .8);
+        gl_PointSize = clamp(radius * height * projectionMatrix[1][1] / max(1., -view.z), 1., 8.);
+        opacity = smoothstep(0., .13, age) * (1. - smoothstep(.30, 1., age)) * mix(.77, .55, base);
+      }
+    `,
+    fragmentShader: `
+      uniform float daylight;
+      varying float opacity;
+      void main() {
+        float distanceToCenter = length(gl_PointCoord - vec2(.5));
+        float alpha = (1. - smoothstep(.04, .49, distanceToCenter)) * opacity;
+        vec3 color = mix(vec3(.40,.75,.79), vec3(.78,.91,.91), daylight);
+        gl_FragColor = sRGBTransferEOTF(vec4(color, alpha));
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+  const droplets = new T.Points(geometry, material);
+  const viewport = new T.Vector4();
+  droplets.onBeforeRender = (renderer) => {
+    height.value = renderer.getCurrentViewport(viewport).w * .5;
+  };
+  parent.add(droplets);
 }
 
 export function waterfalls(parent: T.Object3D, compact: boolean, daylight: { value: number }) {
@@ -119,6 +203,7 @@ export function waterfalls(parent: T.Object3D, compact: boolean, daylight: { val
     forceSinglePass: true,
   });
   CASCADES.forEach((cascade, index) => waterfall(parent, cascade, water, index, compact));
+  spray(parent, compact, waterTime, daylight);
   return {
     waterTime,
     waterfallBases: CASCADES.filter((cascade) => !cascade.tributary).map(({ lip, width, drop, angle }) => ({

@@ -236,15 +236,16 @@ test.describe("login book handoff", () => {
       && response.url().endsWith(`-${theme}.webp`) && response.ok());
     await page.goto("/login");
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const book = page.locator("[data-login-atlas-book]");
+    const book = page.locator("[data-login-atlas-book]:visible");
     await expect(book).toBeVisible();
     await expect(book).toHaveCSS("pointer-events", "none");
     await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-cover-${theme}\\.webp`));
     const bookRect = (await book.boundingBox())!;
-    const form = page.locator('[data-auth-mode="signin"]');
+    const form = page.locator('[data-auth-mode="signin"]:visible');
     const formRect = (await form.boundingBox())!;
-    expect(bookRect.y).toBeLessThan(formRect.y);
-    expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + 125);
+    // On phones the visible portion also needs to include the cover's emblem.
+    expect(formRect.y - bookRect.y).toBeGreaterThan(bookRect.height * (isMobile ? .65 : 0));
+    expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + (isMobile ? 70 : 125));
     expect(bookRect.x).toBeGreaterThan(formRect.x);
     expect(bookRect.x).toBeLessThan(formRect.x + formRect.width);
     expect(bookRect.x + bookRect.width - formRect.x - formRect.width).toBeGreaterThan(isMobile ? 34 : 95);
