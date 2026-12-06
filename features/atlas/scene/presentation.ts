@@ -41,6 +41,14 @@ export function atlasIntroMarker(elapsed: number, index: number) {
   } as const;
 }
 
+export function atlasIntroStep(elapsed: number, frameGap: number, maximum: number) {
+  // Leave a rendered frame for the arrival glow before another marker departs.
+  const limit = elapsed + maximum >= ATLAS_MARKERS_MS
+    ? Math.min(maximum, (MARKER_INTERVAL_MS - MARKER_TRAVEL_MS) / 2)
+    : maximum;
+  return Math.min(frameGap, limit);
+}
+
 export function cinematicDelta(previous: number, now: number, software = false) {
   return previous ? Math.max(0, Math.min(now - previous, software ? 160 : 64)) : 0;
 }

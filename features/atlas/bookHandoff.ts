@@ -31,13 +31,22 @@ const FLIGHT_MS = 2590;
 const EASE = "cubic-bezier(.30, .62, .26, 1)";
 const HANDOFF_KEY = Symbol.for("agentify.atlas.book-handoff");
 type HandoffWindow = Window & { [HANDOFF_KEY]?: BookHandoff };
-type Sprite = { mode: Theme; profile: OpeningProfile; image: HTMLImageElement; decoded: boolean };
-let preloaded: Sprite | undefined;
+type Sprite = { image: HTMLImageElement; decoded: boolean };
+let preloaded: { mode: Theme; profile: OpeningProfile; full: Sprite; compact: Sprite } | undefined;
 
 const theme = (): Theme => document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 const profileFor = (width: number, height: number): OpeningProfile => width / height <= .58 ? "portrait" : "wide";
 const reduced = () => document.documentElement.dataset.motion === "reduced" ||
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function preloadSprite(src: string): Sprite {
+  const image = new Image();
+  const sprite = { image, decoded: false };
+  image.fetchPriority = "low";
+  image.src = src;
+  void image.decode().then(() => { sprite.decoded = true; }, () => undefined);
+  return sprite;
+}
 
 export function bookArrivalFrame(width: number, height: number): BookRectangle {
   const profile = profileFor(width, height);
@@ -60,14 +69,9 @@ export function preloadBookJourney() {
   ridges.fetchPriority = "low";
   ridges.src = "/atlas/arrival-ridges.webp";
 
-  const image = new Image();
-  const sprite: Sprite = { mode, profile, image, decoded: false };
-  preloaded = sprite;
-  image.fetchPriority = "low";
-  image.src = `/atlas/entry-book-journey-${profile}-${mode}.webp`;
-  void image.decode().then(() => { sprite.decoded = true; }, () => {
-    if (preloaded === sprite) preloaded = undefined;
-  });
+  const compact = preloadSprite(`/atlas/entry-book-journey-compact-${profile}-${mode}.webp`);
+  const full = preloadSprite(`/atlas/entry-book-journey-${profile}-${mode}.webp`);
+  preloaded = { mode, profile, compact, full };
 }
 
 export function getBookHandoff() {
@@ -89,10 +93,13 @@ const film = Array.from({ length: GRID * GRID }, (_, index) => ({
 
 export function beginBookHandoff(source: HTMLElement, onSkip: () => void) {
   const host = window as HandoffWindow;
-  const sprite = preloaded;
   const profile = profileFor(window.innerWidth, window.innerHeight);
+  const mode = theme();
+  const clips = preloaded;
   if (host[HANDOFF_KEY] || reduced() || document.hidden || !Element.prototype.animate ||
-    !sprite?.decoded || sprite.mode !== theme() || sprite.profile !== profile) return;
+    clips?.mode !== mode || clips.profile !== profile) return;
+  const sprite = clips.full.decoded ? clips.full : clips.compact;
+  if (!sprite.decoded) return;
   const stage = source.closest<HTMLElement>("[data-login-book-stage]");
   const rect = source.getBoundingClientRect();
   if (!rect.width || !rect.height || !stage) return;
@@ -119,12 +126,12 @@ export function beginBookHandoff(source: HTMLElement, onSkip: () => void) {
   skip.addEventListener("click", onSkip);
   book.className = styles.flight;
   book.dataset.bookHandoff = "covered";
-  book.dataset.bookPlayback = "composited";
+  book.dataset.bookPlayback = sprite === clips.full ? "composited" : "compact";
   book.setAttribute("aria-hidden", "true");
   sheet.className = styles.sheet;
   sheet.style.backgroundImage = `url("${sprite.image.src}")`;
   leather.className = styles.leather;
-  leather.style.backgroundImage = `url("/atlas/entry-book-cover-${sprite.mode}.webp")`;
+  leather.style.backgroundImage = `url("/atlas/entry-book-cover-${mode}.webp")`;
   book.append(sheet, leather);
   layer.append(sky, ridges, book, mist, skip);
   document.body.append(layer);

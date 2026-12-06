@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ATLAS_INTRO_MS, ATLAS_MARKERS_MS, ATLAS_REVEAL_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasEnvironmentReveal, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "@/features/atlas/scene/presentation";
+import { ATLAS_INTRO_MS, ATLAS_MARKERS_MS, ATLAS_REVEAL_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasEnvironmentReveal, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "@/features/atlas/scene/presentation";
 
 describe("Atlas presentation", () => {
   it("pushes in after the book opens, holds on the destinations, then settles at the overview", () => {
@@ -31,6 +31,15 @@ describe("Atlas presentation", () => {
     expect(atlasEnvironmentReveal(.1, true).nearRidges).toBe(0);
     expect(atlasEnvironmentReveal(.2, true).nearRidges).toBeGreaterThan(0);
     expect(atlasEnvironmentReveal(1, true)).toEqual({ clouds: 1, distantRidges: 1, nearRidges: 1, islands: 1, road: 1 });
+  });
+
+  it("shows the previous arrival before the next departure even after a long frame", () => {
+    const beforePlanningLands = ATLAS_MARKERS_MS + MARKER_TRAVEL_MS - 1;
+    const elapsed = beforePlanningLands + atlasIntroStep(beforePlanningLands, 800, 240);
+    expect(atlasIntroMarker(elapsed, 0)).toMatchObject({ stage: "landed" });
+    expect(atlasIntroMarker(elapsed, 0).glow).toBeGreaterThan(0);
+    expect(atlasIntroMarker(elapsed, 1)).toMatchObject({ stage: "waiting" });
+    expect(atlasIntroStep(0, 800, 240)).toBe(240);
   });
 
   it("keeps native resolution for 4K and high-density portrait views at rest", () => {

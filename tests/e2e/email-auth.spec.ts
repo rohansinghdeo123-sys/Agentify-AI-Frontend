@@ -164,6 +164,24 @@ test("a returning email user can request a reset and sign in", async ({ page, is
 });
 
 test.describe("login book handoff", () => {
+  test("a slow HD download still shows the cloud-first book entrance", async ({ page }) => {
+    await mockEmailAccount(page, true);
+    await page.route(/\/atlas\/entry-book-journey-(wide|portrait)-/, (route) => route.abort());
+    await page.goto("/login");
+    await page.getByRole("button", { name: "Sign in with email" }).click();
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("region", { name: "Sign in with email", exact: true })
+      .getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+    const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
+    await expect(atlas.locator('[data-book-playback="compact"]')).toBeAttached();
+    await atlas.getByRole("button", { name: "Skip intro" }).click();
+    await expect(atlas.locator("[data-atlas-arrival]")).toHaveCount(0);
+    await expect(atlas.getByRole("button", { name: "Preview Planning" })).toBeVisible();
+  });
+
   test("clouds cover the Atlas before the same book rises, settles, and opens", async ({ page, isMobile }, testInfo) => {
     test.setTimeout(120_000);
     await mockEmailAccount(page, true);
@@ -214,7 +232,7 @@ test.describe("login book handoff", () => {
       });
       observer.observe(document, { childList: true, subtree: true, attributeFilter: ["data-book-handoff", "data-book-playback", "data-atlas-arrival"] });
     }, theme);
-    const sprite = page.waitForResponse((response) => response.url().includes("/atlas/entry-book-journey-")
+    const sprite = page.waitForResponse((response) => /\/atlas\/entry-book-journey-(wide|portrait)-/.test(response.url())
       && response.url().endsWith(`-${theme}.webp`) && response.ok());
     await page.goto("/login");
     await page.evaluate(() => document.fonts.ready.then(() => undefined));

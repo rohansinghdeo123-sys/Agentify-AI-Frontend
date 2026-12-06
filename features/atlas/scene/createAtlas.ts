@@ -13,7 +13,7 @@ import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { atlasReflectionTexture } from "./reflections";
-import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasEnvironmentReveal, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
+import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasEnvironmentReveal, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 import { bookArrivalFrame, type BookHandoff, type BookRectangle } from "../bookHandoff";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
@@ -377,7 +377,7 @@ export function createAtlas(
       // Keep a cold-login GPU stall from skipping a visible part of the reveal.
       const maxStep = openingFromLogin ? 50 : software ? 240 : 160;
       const pace = openingFromLogin && !bookAlreadyOpen ? .72 + .28 * T.MathUtils.smootherstep(introElapsed, 780, 1150) : 1;
-      introElapsed += Math.min(frameGap, maxStep) * pace;
+      introElapsed += atlasIntroStep(introElapsed, frameGap, maxStep) * pace;
       if (introElapsed >= ATLAS_INTRO_MS) finishIntro();
       else applyIntro(introElapsed);
     }

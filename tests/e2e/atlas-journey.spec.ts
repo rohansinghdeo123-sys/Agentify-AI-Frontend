@@ -105,6 +105,14 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
   const planning = markers.getByRole("button", { name: "Preview Planning" });
   await expect(planning.locator("..")).toHaveAttribute("style", /--atlas-x: /);
   if (!isMobile) {
+    await replay.hover();
+    const hoverOpacity = await replay.evaluate((button) => {
+      const swatch = document.createElement("canvas").getContext("2d")!;
+      swatch.fillStyle = getComputedStyle(button).backgroundColor;
+      swatch.fillRect(0, 0, 1, 1);
+      return swatch.getImageData(0, 0, 1, 1).data[3] / 255;
+    });
+    expect(hoverOpacity).toBeGreaterThan(.95);
     const start = await planning.boundingBox();
     const view = await canvas.boundingBox();
     if (!start || !view) throw new Error("Missing 3D overview bounds");

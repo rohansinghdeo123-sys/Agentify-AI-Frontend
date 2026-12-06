@@ -294,12 +294,11 @@ export default function LoginPage() {
   }, [backendURL]);
 
   useEffect(() => {
-    const timer = window.setTimeout(preloadBookJourney, 300);
+    preloadBookJourney();
     const observer = new MutationObserver(preloadBookJourney);
     observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
     window.addEventListener("resize", preloadBookJourney, { passive: true });
     return () => {
-      window.clearTimeout(timer);
       observer.disconnect();
       window.removeEventListener("resize", preloadBookJourney);
     };
