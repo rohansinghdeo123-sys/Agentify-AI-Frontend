@@ -12,6 +12,7 @@ const trailVertex = `
 
 const trailFragment = `
   uniform float progress;
+  uniform float time;
   varying vec2 ribbonUv;
   void main() {
     float along = ribbonUv.y / 13.;
@@ -22,7 +23,8 @@ const trailFragment = `
     float pulse = smoothstep(0., .04, progress) * (1. - smoothstep(.94, 1., progress));
     float center = 1. - smoothstep(.08, .29, edge);
     float halo = (1. - smoothstep(.12, 1., edge)) * head * pulse;
-    gl_FragColor = vec4(mix(vec3(.91, .51, .13), vec3(1., .86, .49), center), .49 * traveled * center + .80 * halo);
+    float shimmer = pow(.5 + .5 * cos(along * 17. - time * .67), 12.) * smoothstep(.98, 1., progress);
+    gl_FragColor = vec4(mix(vec3(.91, .51, .13), vec3(1., .86, .49), center), (.49 + .13 * shimmer) * traveled * center + .80 * halo);
     #include <colorspace_fragment>
   }
 `;
@@ -129,9 +131,10 @@ export function pathway(parent: T.Object3D, p: Palette) {
   };
   mesh(group, ribbon(curve, -.76, .76, .023), paving);
   const lightProgress = { value: 0 };
+  const lightTime = { value: 0 };
   const trail = mesh(group, ribbon(curve, -.28, .28, .040), new T.ShaderMaterial({
     vertexShader: trailVertex, fragmentShader: trailFragment,
-    uniforms: { progress: lightProgress },
+    uniforms: { progress: lightProgress, time: lightTime },
     transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
   }));
   const spark = mesh(group, new T.OctahedronGeometry(.115), p.lamp);
@@ -198,6 +201,7 @@ export function pathway(parent: T.Object3D, p: Palette) {
   return {
     group,
     paving,
+    lightTime,
     lightRoute(progress: number) {
       trail.visible = progress > 0;
       spark.visible = progress > 0 && progress < 1;

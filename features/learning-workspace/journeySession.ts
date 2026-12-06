@@ -15,3 +15,11 @@ export function prepareJourneyAfterSignIn(userId: string) {
     // Browsers can restrict storage. The Atlas plays without a saved marker.
   }
 }
+
+export function markJourneyIntroPlayed(introKey: string) {
+  try {
+    sessionStorage.setItem(introKey, "1");
+  } catch {
+    // Replay stays available without session storage.
+  }
+}

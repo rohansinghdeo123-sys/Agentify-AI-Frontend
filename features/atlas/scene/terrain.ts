@@ -78,7 +78,7 @@ function tree(parent: T.Object3D, p: Palette, foliage: Foliage[], origin: Point,
   const bend = root.clone().add(new T.Vector3(Math.cos(angle) * lean * .32, height * .49, Math.sin(angle) * lean * .32));
   const crown = root.clone().add(new T.Vector3(Math.cos(angle) * lean, height, Math.sin(angle) * lean));
   const tints = pink ? [0x9d6d87, 0xb38497, 0x845d77] :
-    tall ? [0x385b48, 0x496a55, 0x365347] : [0x506b43, 0x60794e, 0x3e5e44];
+    tall ? [0x30634b, 0x437855, 0x2c5948] : [0x457044, 0x65864f, 0x365f3d];
   const foliageLobe = (center: T.Vector3, width: number, depth: number, orientation: number, tint: number) => {
     foliage.push({
       center,
@@ -146,6 +146,20 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean) {
   const foliageMaterial = material(0xffffff, .91);
   foliageMaterial.map = leafTexture();
   foliageMaterial.vertexColors = true;
+  const wind = { value: 0 };
+  foliageMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.atlasWind = wind;
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float atlasWind;");
+    shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING
+        float phase = dot(instanceMatrix[3].xz, vec2(.31, .24));
+        float canopyTip = smoothstep(-.72, .9, position.y);
+        transformed.x += canopyTip * (.105 * sin(atlasWind * 1.46 + phase) + .037 * sin(atlasWind * 3.1 + phase));
+        transformed.z += canopyTip * .055 * sin(atlasWind * 1.16 + phase);
+      #endif
+    `);
+  };
   const canopy = new T.InstancedMesh(geometry, foliageMaterial, items.length);
   const transform = new T.Object3D();
   items.forEach((item, i) => {
@@ -157,6 +171,7 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean) {
     canopy.setColorAt(i, item.color);
   });
   parent.add(canopy);
+  return wind;
 }
 
 export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylight = { value: 0 }) {
@@ -210,6 +225,6 @@ export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylig
     shelf.updateMatrixWorld();
     tree(group, p, crowns, shelfSurface(shelf, x, z, groundRay), size * .77, 258 + i);
   }
-  plant(group, crowns, compact);
-  return { group, rock: rough, ...waterfalls(group, compact, daylight) };
+  const wind = plant(group, crowns, compact);
+  return { group, rock: rough, wind, ...waterfalls(group, compact, daylight) };
 }

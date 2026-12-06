@@ -35,7 +35,7 @@ test("the day and night toggle slides, persists, and supports reduced motion", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
 
-test("the upright book frames the Login card in a tall desktop-mode viewport", async ({ page }, testInfo) => {
+test("the closed upright book overlaps the Login card in a tall desktop-mode viewport", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 980, height: 1900 });
   await page.goto("/login");
   const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
@@ -43,10 +43,12 @@ test("the upright book frames the Login card in a tall desktop-mode viewport", a
   const bookBox = (await book.boundingBox())!;
   const form = (await page.locator('[data-auth-mode="signin"]').boundingBox())!;
   expect(title.y).toBeLessThan(190);
-  expect(bookBox.width).toBeGreaterThan(form.width);
+  expect(bookBox.height).toBeGreaterThan(bookBox.width);
   expect(bookBox.y).toBeLessThan(form.y);
   expect(bookBox.y + bookBox.height).toBeGreaterThan(form.y + form.height);
-  expect(form.x - bookBox.x).toBeGreaterThan(180);
+  expect(bookBox.x - form.x).toBeGreaterThan(180);
+  expect(bookBox.x).toBeLessThan(form.x + form.width);
+  expect(bookBox.x + bookBox.width).toBeGreaterThan(form.x + form.width);
   await page.screenshot({ path: testInfo.outputPath("login-desktop-mode.png"), animations: "disabled" });
 });
 

@@ -24,14 +24,16 @@ const skyFragment = `
   void main(){
     vec3 direction=normalize(world-cameraPosition);
     float horizon=exp(-abs(direction.y+.105)*5.6);
-    vec3 color=mix(vec3(.006,.056,.061),vec3(.11,.34,.32),horizon*.77);
+    vec3 color=mix(vec3(.009,.046,.080),vec3(.11,.36,.34),horizon*.83);
     vec2 p=direction.xy*vec2(10.,15.);
     vec2 turbulence=vec2(noise(p*.69+10.),noise(p*.62-6.));
     float haze=noise(p+turbulence*2.)+noise(p*2.06+4.35)*.4+noise(p*4.2)*.24+noise(p*8.)*.08;
     float aurora=exp(-abs(direction.y+.10-direction.x*.37)*5.);
     float veil=smoothstep(.76,1.25,haze)*(.21+aurora*.47);
     color=mix(color,vec3(.066,.37,.32),veil);
-    vec3 day=mix(vec3(.49,.70,.76),vec3(.94,.94,.86),horizon*.82);
+    float sunlight=pow(max(dot(direction,normalize(vec3(-.66,.21,-1.))),0.),8.);
+    vec3 day=mix(vec3(.36,.62,.73),vec3(.95,.94,.86),horizon*.86);
+    day=mix(day,vec3(1.,.89,.70),sunlight*horizon*.34);
     day=mix(day,vec3(.50,.71,.75),veil*.58);
     gl_FragColor=sRGBTransferEOTF(vec4(mix(color,day,daylight),1.));
     #include <colorspace_fragment>
@@ -40,9 +42,11 @@ const skyFragment = `
 
 const waterFragment = `
   varying vec3 world;
+  uniform float time;
   void main() {
     vec3 view=normalize(cameraPosition-world);
-    float waves=sin(world.z*14.+sin(world.x*1.51))*.57+sin(world.z*27.+world.x*.84)*.27+sin(world.z*46.-world.x*4.3)*.16;
+    float waves=sin(world.z*14.+sin(world.x*1.51)-time*1.3)*.57
+      +sin(world.z*27.+world.x*.84-time*2.2)*.27+sin(world.z*46.-world.x*4.3-time*3.)*.16;
     float shore=exp(-abs(world.x+1.)*.15)*exp(-abs(world.z-8.)*.12);
     float glint=exp(-abs(world.x+.8)*.60)*exp(-abs(world.z-10.)*.23)*pow(max(waves*.5+.5,0.),3.8);
     float edge=exp(-distance(world.xz,vec2(0.,8.))*.14);
@@ -58,6 +62,7 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   group.name = "Atmosphere and mountain ranges";
   parent.add(group);
   const daylight = { value: 0 };
+  const waterTime = { value: 0 };
   // Let opaque geometry write depth first so the sky shader runs only in the gaps.
   mesh(group, new T.SphereGeometry(154, 32, 20), new T.ShaderMaterial({
     vertexShader: skyVertex, fragmentShader: skyFragment, side: T.BackSide,
@@ -66,10 +71,13 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   })).renderOrder = 1;
   const water = mesh(group, new T.PlaneGeometry(60, 43), new T.ShaderMaterial({
     vertexShader: skyVertex, fragmentShader: waterFragment, transparent: true, depthWrite: false,
+    uniforms: { time: waterTime },
   }), [0, -.76, 4]);
   water.rotation.x = -Math.PI / 2;
   water.renderOrder = -1;
-  addMountainRanges(group, compact);
+  const mountains = new T.Group();
+  group.add(mountains);
+  addMountainRanges(mountains, compact);
 
   const cloudLayer = clouds(group, compact, redraw);
 
@@ -93,6 +101,11 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   return {
     daylight,
     starField,
+    waterTime,
+    setEntrance(progress: number) {
+      cloudLayer.setCloudEntrance(progress);
+      mountains.position.y = -3.6 * (1 - progress);
+    },
     ...cloudLayer,
   };
 }

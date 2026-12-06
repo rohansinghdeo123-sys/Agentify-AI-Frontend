@@ -1,10 +1,13 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { createHash } from "node:crypto";
 import { expectDistinctJourneyMarkers } from "./helpers/journeyMarkers";
 import { installWorkspaceMocks, WORKSPACE_TEST_USER_ID } from "./helpers/mockWorkspace";
 
+const hardware = process.env.PLAYWRIGHT_WEBGL_HARDWARE === "1";
+
 test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+  launchOptions: { args: hardware ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
   trace: { mode: "retain-on-failure", screenshots: false, snapshots: true },
 });
 
@@ -64,10 +67,15 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
   expect(headingBox.y).toBeLessThan(125);
   await expect(canvas).toBeVisible();
   const replay = scene.getByRole("button", { name: "Replay intro" });
-  // This suite uses a CPU renderer. Real hardware timing is independent of its frame rate.
+  // The CPU fallback can take longer to complete the same sequence.
   await expect(replay).toBeVisible({ timeout: 55_000 });
   await expect(page.locator("html")).toHaveAttribute("data-test-atlas-stops",
     "planning:traveling,planning:landed,study:traveling,study:landed,revision:traveling,revision:landed,exam:traveling,exam:landed");
+  if (hardware) {
+    const frame = async () => createHash("sha256").update(await canvas.screenshot()).digest("hex");
+    const settledFrame = await frame();
+    await expect.poll(frame).not.toBe(settledFrame);
+  }
   await page.reload();
   await expect(replay).toBeVisible({ timeout: 45_000 });
   await expect(skip).toHaveCount(0);

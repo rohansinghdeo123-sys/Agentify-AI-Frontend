@@ -5,14 +5,15 @@ type CloudShape = "ridge" | "crown" | "veil";
 type CloudBank = [shape: CloudShape, position: Point, width: number, height: number, opacity: number];
 
 const CLOUD_LIGHT = {
-  day: { valley: 0xfff8eb, upper: 0xfffaf1, density: 1.50 },
-  night: { valley: 0xe5f0ff, upper: 0x91b2c2, density: 1.55 },
+  day: { valley: 0xf6f9ff, upper: 0xfffaf1, density: 1.53 },
+  night: { valley: 0xe9f4ff, upper: 0xafcbd9, density: 1.64 },
 };
 
-function lightCloud(material: T.SpriteMaterial, opacity: number, upper: boolean, daylight: boolean) {
+function lightCloud(material: T.SpriteMaterial, opacity: number, upper: boolean, daylight: boolean, entrance: number) {
   const light = daylight ? CLOUD_LIGHT.day : CLOUD_LIGHT.night;
   material.color.setHex(upper ? light.upper : light.valley);
-  material.opacity = 1 - Math.pow(1 - opacity, light.density);
+  material.opacity = (1 - Math.pow(1 - opacity, light.density)) * T.MathUtils.smootherstep(entrance,
+    upper ? 0 : .12, upper ? .72 : 1);
 }
 
 // The upper banks have their own distant lighting. Applying the valley fog
@@ -98,11 +99,12 @@ const PORTRAIT_BANKS: CloudBank[] = [
 function cloudDeck(parent: T.Object3D) {
   const daylight = { value: 0 };
   const time = { value: 0 };
+  const entrance = { value: 1 };
   const geometry = new T.PlaneGeometry(155, 150);
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { daylight, time },
+    uniforms: { daylight, time, entrance },
     vertexShader: `
       varying vec2 field;
       void main() {
@@ -113,6 +115,7 @@ function cloudDeck(parent: T.Object3D) {
     fragmentShader: `
       uniform float daylight;
       uniform float time;
+      uniform float entrance;
       varying vec2 field;
 
       float hash(vec2 p) {
@@ -139,7 +142,7 @@ function cloudDeck(parent: T.Object3D) {
         vec3 day = mix(vec3(.44, .64, .66), vec3(.93, .95, .91), shade);
         float fade = 1. - smoothstep(51., 73., length(field * vec2(.91, 1.)));
         float coverage = mix(.27 + density * .55, .25 + density * .54, daylight) * fade;
-        gl_FragColor = sRGBTransferEOTF(vec4(mix(night, day, daylight), coverage));
+        gl_FragColor = sRGBTransferEOTF(vec4(mix(night, day, daylight), coverage * entrance));
         #include <colorspace_fragment>
       }
     `,
@@ -150,7 +153,7 @@ function cloudDeck(parent: T.Object3D) {
   deck.position.y = -5.4;
   deck.renderOrder = -2;
   parent.add(deck);
-  return { deck, daylight, time };
+  return { deck, daylight, time, entrance };
 }
 
 export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) {
@@ -162,6 +165,7 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
   group.add(wide, portrait);
   portrait.visible = false;
   let daylight = false;
+  let entrance = 1;
 
   // The shared maps bake optical depth and sunlight scattering through a
   // turbulent 3D density field. Spatially separated cards preserve parallax
@@ -185,7 +189,7 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
           map, transparent: true, depthWrite: false, alphaTest: .008,
           visible: loaded, fog: !upper, toneMapped: !upper,
         });
-        lightCloud(material, opacity, upper, daylight);
+        lightCloud(material, opacity, upper, daylight, entrance);
         sprites.push({ material, opacity, upper });
         return new T.Sprite(material);
       },
@@ -212,19 +216,29 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
   ].map((sprite, index) => {
     const phase = index * 1.83;
     const amplitude = .17 + (index % 4) * .095;
-    return { sprite, x: sprite.position.x - amplitude * Math.sin(phase), phase, amplitude, speed: .104 + (index % 6) * .014 };
+    return { sprite, x: sprite.position.x - amplitude * Math.sin(phase), phase, amplitude,
+      y: sprite.position.y, speed: .12 + (index % 6) * .028 };
   });
+
+  function updateLighting() {
+    for (const { sprites } of Object.values(maps)) {
+      for (const { material, opacity, upper } of sprites) lightCloud(material, opacity, upper, daylight, entrance);
+    }
+  }
 
   return {
     textures: Promise.all(textures),
     setCloudDaylight(light: boolean) {
       daylight = light;
       lowClouds.daylight.value = Number(light);
-      for (const { sprites } of Object.values(maps)) {
-        for (const { material, opacity, upper } of sprites) {
-          lightCloud(material, opacity, upper, light);
-        }
-      }
+      updateLighting();
+    },
+    setCloudEntrance(progress: number) {
+      if (entrance === progress) return;
+      entrance = progress;
+      lowClouds.deck.visible = progress > .08;
+      lowClouds.entrance.value = T.MathUtils.smootherstep(progress, .08, .85);
+      updateLighting();
     },
     setCloudPortrait(narrow: boolean) {
       wide.visible = !narrow;
@@ -234,8 +248,9 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
     moveClouds(time: number) {
       if (lowClouds.time.value === time) return;
       lowClouds.time.value = time;
-      for (const { sprite, x, phase, amplitude, speed } of drifting) {
-        sprite.position.x = x + amplitude * Math.sin(phase + time * speed);
+      for (const { sprite, x, y, phase, amplitude, speed } of drifting) {
+        sprite.position.x = x + 1.7 * amplitude * Math.sin(phase + time * speed);
+        sprite.position.y = y + .09 * Math.sin(time * speed * .65 + phase) - (1 - entrance) * .6;
       }
     },
     mist(parent: T.Object3D, [x, y, z]: Point, width: number) {

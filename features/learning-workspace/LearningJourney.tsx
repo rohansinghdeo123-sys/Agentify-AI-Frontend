@@ -7,7 +7,7 @@ import type { PlanningPortfolioProgress } from "@/features/planning/contracts";
 import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { LEARNING_WORKSPACE_STEPS } from "./config";
-import { journeySessionKeys } from "./journeySession";
+import { journeySessionKeys, markJourneyIntroPlayed } from "./journeySession";
 import { recommendLearningWorkspace, type LearningRecommendation } from "./recommendation";
 import type { LearningModeId } from "./types";
 import styles from "./journey-landing.module.css";
@@ -95,7 +95,7 @@ export default function LearningJourney({
     const entryBook = getBookHandoff();
     entryBook?.holdForAtlas();
     function rememberIntro() {
-      try { sessionStorage.setItem(introKey, "1"); } catch { /* Storage is optional. */ }
+      markJourneyIntroPlayed(introKey);
     }
     function restoreFocus() {
       const saved = returning;
@@ -223,6 +223,15 @@ export default function LearningJourney({
       <div ref={surface} className={styles.surface} aria-hidden="true" />
       <div ref={themeShade} className={styles.themeShade} data-atlas-theme-wash aria-hidden="true" />
       {atlasPhase === "loading" && <p className={styles.loading} role="status">Loading your 3D journey…</p>}
+      {atlasPhase === "loading" && !reduced && (
+        <div className={styles.controls} aria-label="Journey controls">
+          <button type="button" onClick={() => {
+            markJourneyIntroPlayed(introKey);
+            atlas.current?.finishIntro();
+            getBookHandoff()?.cancel();
+          }}>Skip intro</button>
+        </div>
+      )}
 
       <div className={styles.map}>
         {atlasPhase === "fallback" && <div className={styles.art} aria-hidden="true" />}

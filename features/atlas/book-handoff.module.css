@@ -16,8 +16,8 @@
 .sheet {
   position: absolute;
   inset: 0 auto auto 0;
-  width: 700%;
-  height: 600%;
+  width: 800%;
+  height: 800%;
   background: no-repeat left top / 100% 100%;
   will-change: transform;
 }

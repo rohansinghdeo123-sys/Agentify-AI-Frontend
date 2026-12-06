@@ -28,7 +28,7 @@ export function dressAtlas(
   stone.color.setHex(0xcfbda3);
   paving.color.setHex(0xffedcc);
   cover.map = load("leather-color", true);
-  cover.color.setHex(0xb2a081);
+  cover.color.setHex(0x14aeae);
   if (!quality.software) {
     rock.normalMap = load("rock-normal");
     rock.normalScale.setScalar(.78);

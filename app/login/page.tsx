@@ -7,8 +7,8 @@ import localFont from "next/font/local";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ThemeToggle from "@/components/ThemeToggle";
 import { AlertState, AppIcon } from "@/components/ui/Polished";
-import { beginBookHandoff, getBookHandoff, preloadBookClose } from "@/features/atlas/bookHandoff";
-import { prepareJourneyAfterSignIn } from "@/features/learning-workspace/journeySession";
+import { beginBookHandoff, getBookHandoff, preloadBookJourney } from "@/features/atlas/bookHandoff";
+import { journeySessionKeys, markJourneyIntroPlayed, prepareJourneyAfterSignIn } from "@/features/learning-workspace/journeySession";
 import { primeBackend } from "@/lib/apiClient";
 import { readOtpInputDigits } from "@/lib/otpInput";
 import { isValidDisplayName } from "@/lib/profile";
@@ -294,12 +294,14 @@ export default function LoginPage() {
   }, [backendURL]);
 
   useEffect(() => {
-    const timer = window.setTimeout(preloadBookClose, 300);
-    const observer = new MutationObserver(preloadBookClose);
+    const timer = window.setTimeout(preloadBookJourney, 300);
+    const observer = new MutationObserver(preloadBookJourney);
     observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    window.addEventListener("resize", preloadBookJourney, { passive: true });
     return () => {
       window.clearTimeout(timer);
       observer.disconnect();
+      window.removeEventListener("resize", preloadBookJourney);
     };
   }, []);
 
@@ -319,11 +321,11 @@ export default function LoginPage() {
       return;
     }
 
-    // Warm the route without tying the close to a fetch or to WebGL readiness.
+    // The cover starts opening here and the same motion continues during navigation.
     router.prefetch("/dashboard");
     let active = true;
     let navigating = false;
-    void transition.closed.then(() => {
+    void transition.lifted.then(() => {
       if (!active) return;
       navigating = true;
       router.replace("/dashboard");
@@ -831,6 +833,13 @@ export default function LoginPage() {
               <div className={styles.bookScene} aria-hidden="true">
                 <div ref={bookRef} className={styles.book} data-login-atlas-book />
               </div>
+            )}
+            {signedInUserId && !showSignedIn && (
+              <button type="button" className={styles.introSkip} onClick={() => {
+                markJourneyIntroPlayed(journeySessionKeys(signedInUserId).intro);
+                getBookHandoff()?.cancel();
+                setShowSignedInStatus(true);
+              }}>Skip intro</button>
             )}
           </div>
 

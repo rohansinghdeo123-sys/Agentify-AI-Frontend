@@ -143,7 +143,7 @@ test("a returning email user can request a reset and sign in", async ({ page, is
     });
   });
   if (isMobile) await page.emulateMedia({ reducedMotion: "reduce" });
-  else await page.route("**/atlas/entry-book-bound-*.webp", (route) => route.abort());
+  else await page.route("**/atlas/entry-book-journey-*.webp", (route) => route.abort());
   await page.goto("/login");
   await page.getByRole("button", { name: "Sign in with email" }).click();
   const emailInput = page.getByLabel("Email address");
@@ -164,7 +164,7 @@ test("a returning email user can request a reset and sign in", async ({ page, is
 });
 
 test.describe("login book handoff", () => {
-  test("the upright book closes on Login, opens smoothly, and hands off to the 3D Atlas", async ({ page, isMobile }, testInfo) => {
+  test("one book opens on Login, lifts, and continues into the 3D Atlas", async ({ page, isMobile }, testInfo) => {
     test.setTimeout(120_000);
     await mockEmailAccount(page, true);
     const theme = isMobile ? "dark" : "light";
@@ -172,18 +172,18 @@ test.describe("login book handoff", () => {
       localStorage.setItem("agentify-theme", value);
       const seen = new Map<string, string>();
       let started: number | undefined;
-      let openingStarted: number | undefined;
+      let original: HTMLElement | undefined;
       const remember = (element: HTMLElement) => {
         const phase = element.dataset.bookHandoff;
-        if (phase === "closing" && started === undefined) started = performance.now();
-        if (phase === "closed" && started !== undefined && !seen.has(phase)) {
-          document.documentElement.dataset.testCloseDuration = String(Math.round(performance.now() - started));
+        if (!phase) return;
+        original ??= element;
+        if (element !== original) document.documentElement.dataset.testBookReplaced = "true";
+        if (phase === "unlatching" && started === undefined) started = performance.now();
+        if (phase === "traveling" && started !== undefined && !seen.has(phase)) {
+          document.documentElement.dataset.testLiftDuration = String(Math.round(performance.now() - started));
         }
-        if (element.dataset.bookPlayback) {
-          openingStarted ??= performance.now();
-          document.documentElement.dataset.testPlayback = element.dataset.bookPlayback;
-        }
-        if (phase && !seen.has(phase)) seen.set(phase, location.pathname);
+        if (element.dataset.bookPlayback) document.documentElement.dataset.testPlayback = element.dataset.bookPlayback;
+        if (!seen.has(phase)) seen.set(phase, location.pathname);
       };
       const observer = new MutationObserver((records) => {
         for (const record of records) {
@@ -195,8 +195,8 @@ test.describe("login book handoff", () => {
             if (book) remember(book);
           }
           for (const node of record.removedNodes) {
-            if (node instanceof HTMLElement && node.dataset.bookPlayback && openingStarted !== undefined) {
-              document.documentElement.dataset.testOpenDuration = String(Math.round(performance.now() - openingStarted));
+            if (node instanceof HTMLElement && !node.isConnected && node === original && started !== undefined) {
+              document.documentElement.dataset.testOpenDuration = String(Math.round(performance.now() - started));
             }
           }
         }
@@ -205,31 +205,33 @@ test.describe("login book handoff", () => {
       });
       observer.observe(document, { childList: true, subtree: true, attributeFilter: ["data-book-handoff", "data-book-playback"] });
     }, theme);
-    const sprite = page.waitForResponse((response) => response.url().endsWith(`/atlas/entry-book-bound-${theme}.webp`) && response.ok());
+    const sprite = page.waitForResponse((response) => response.url().includes("/atlas/entry-book-journey-")
+      && response.url().endsWith(`-${theme}.webp`) && response.ok());
     await page.goto("/login");
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const book = page.locator("[data-login-atlas-book]");
     await expect(book).toBeVisible();
     await expect(book).toHaveCSS("pointer-events", "none");
-    await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-stage-${theme}\\.webp`));
+    await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-cover-${theme}\\.webp`));
     const bookRect = (await book.boundingBox())!;
     const form = page.locator('[data-auth-mode="signin"]');
     const formRect = (await form.boundingBox())!;
     expect(bookRect.y).toBeLessThan(formRect.y);
-    expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + formRect.height);
-    expect(bookRect.x).toBeLessThan(formRect.x);
+    expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + 125);
+    expect(bookRect.x).toBeGreaterThan(formRect.x);
+    expect(bookRect.x).toBeLessThan(formRect.x + formRect.width);
     expect(bookRect.x + bookRect.width).toBeGreaterThan(formRect.x + formRect.width);
-    if (!isMobile) expect(formRect.x - bookRect.x).toBeGreaterThan(120);
+    if (!isMobile) expect(bookRect.x - formRect.x).toBeGreaterThan(200);
     expect(await form.evaluate((element) => {
       const { left, top, width } = element.getBoundingClientRect();
       return element.contains(document.elementFromPoint(left + width / 2, top + 40));
     })).toBe(true);
-    expect(bookRect.height).toBeGreaterThan(bookRect.width * .6);
+    expect(bookRect.height).toBeGreaterThan(bookRect.width);
     await (await sprite).finished();
     await page.screenshot({ path: testInfo.outputPath(`entry-book-${theme}.png`), fullPage: true, animations: "disabled" });
 
     if (isMobile) {
-      // A cold dashboard response can take longer than the close itself.
+      // The book starts opening even while a cold dashboard response is pending.
       await page.route((url) => url.pathname === "/dashboard" && url.searchParams.has("_rsc"), async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 3000));
         await route.continue();
@@ -241,14 +243,13 @@ test.describe("login book handoff", () => {
     await page.getByRole("region", { name: "Sign in with email", exact: true })
       .getByRole("button", { name: "Sign in", exact: true }).click();
 
-    await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", /^closing:\/login,closed:\/login/);
-    expect(Number(await page.locator("html").getAttribute("data-test-close-duration"))).toBeGreaterThanOrEqual(1100);
+    await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", /^unlatching:\/login,traveling:\/login,opening:\/(login|dashboard)$/);
+    expect(Number(await page.locator("html").getAttribute("data-test-lift-duration"))).toBeGreaterThanOrEqual(465);
     await expect(page).toHaveURL(/\/dashboard$/);
     const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
     await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
     await expect(atlas.getByRole("button", { name: "Skip intro" })).toBeVisible();
     if (nativeWebGL) {
-      await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", "closing:/login,closed:/login,opening:/dashboard");
       await expect(page.locator("html")).toHaveAttribute("data-test-playback", "composited");
       if (isMobile) {
         const viewport = page.viewportSize()!;
@@ -256,8 +257,9 @@ test.describe("login book handoff", () => {
       }
     }
     await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
+    await expect(page.locator("html")).not.toHaveAttribute("data-test-book-replaced", "true");
     if (nativeWebGL) {
-      expect(Number(await page.locator("html").getAttribute("data-test-open-duration"))).toBeGreaterThanOrEqual(1400);
+      expect(Number(await page.locator("html").getAttribute("data-test-open-duration"))).toBeGreaterThanOrEqual(2100);
     }
     await atlas.getByRole("button", { name: "Skip intro" }).click();
     await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible();

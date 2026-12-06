@@ -70,12 +70,14 @@ const portalFragment = `
     float a=atan(d.y, d.x);
     float glow=pow(clamp(radius,0.,1.), 5.);
     float ribbon=pow(.5+.5*sin(5.*a+9.*radius-phase), 4.);
+    float reflectedSweep=pow(.5+.5*cos(a-phase*.59), 14.);
     float rim=smoothstep(.60, .97, radius);
     float litEdge=exp(-pow((radius-.87)*19., 2.));
     vec3 center=mix(vec3(.013,.052,.058),accent*.12,.40);
     vec3 color=mix(center,accent,rim*(.70+.22*energy)+glow*.13*ribbon);
     vec3 edgeColor=mix(accent, vec3(1., .96, .88), .38);
     color=mix(color,edgeColor,litEdge*(.58+.24*energy));
+    color=mix(color,vec3(1.,.93,.79),reflectedSweep*litEdge*(.19+.21*energy));
     gl_FragColor=sRGBTransferEOTF(vec4(color,1.));
     #include <colorspace_fragment>
   }
@@ -122,7 +124,8 @@ function entranceLighting(id: Destination, lightColor: number) {
       uniforms.daylight.value = Number(daylight);
       uniforms.phase.value = time * (id === "revision" ? 1.8 : .78);
       for (const { material, night, day, response } of pools) {
-        material.emissiveIntensity = (daylight ? day : night) + response * energy;
+        material.emissiveIntensity = (daylight ? day : night) + response * energy
+          + Math.sin(time * 1.17 + lightColor % 5) * .075 * response;
       }
     },
   };
