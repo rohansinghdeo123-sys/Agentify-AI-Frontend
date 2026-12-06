@@ -93,7 +93,7 @@ export default function LearningJourney({
     let daylight = root.dataset.theme === "light";
     let lighting: Animation | undefined;
     const entryBook = getBookHandoff();
-    entryBook?.holdForAtlas();
+    if (entryBook && surface.current?.parentElement) entryBook.enterAtlas(surface.current.parentElement);
     const reflectionLoad = new AbortController();
     function rememberIntro() {
       markJourneyIntroPlayed(introKey);
@@ -245,6 +245,7 @@ export default function LearningJourney({
             markJourneyIntroPlayed(introKey);
             atlas.current?.finishIntro();
             getBookHandoff()?.cancel();
+            setAtlasPhase("fallback");
           }}>Skip intro</button>
         </div>
       )}

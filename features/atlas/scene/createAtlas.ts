@@ -13,7 +13,7 @@ import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { atlasReflectionTexture } from "./reflections";
-import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
+import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasEnvironmentReveal, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 import { bookArrivalFrame, type BookHandoff, type BookRectangle } from "../bookHandoff";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
@@ -212,6 +212,7 @@ export function createAtlas(
   const islands = terrain(world, p, compact, air.daylight);
   for (const { point, width } of islands.waterfallBases) air.mist(world, point, width);
   const spine = book(scene, p, !software);
+  const bookHeight = spine.group.position.y;
   const road = pathway(world, p);
   road.lightRoute(1);
   const havens = buildings(world, p);
@@ -289,7 +290,6 @@ export function createAtlas(
   let openingOffCanvas = false;
   let bookAlreadyOpen = false;
   let revealBookOnFrame = false;
-  let earlyReveal = 0;
   let entryFraming: { zoom: number; x: number; y: number } | undefined;
   let introStarts: { x: number; y: number }[] | null = null;
   let lastMotionFrame = 0;
@@ -326,16 +326,17 @@ export function createAtlas(
   }
 
   function revealEnvironment(progress: number) {
-    air.setEntrance(T.MathUtils.smootherstep(progress, .06, .83));
-    const rise = T.MathUtils.smootherstep(progress, .34, .89);
-    world.visible = progress >= .34;
-    world.scale.set(.65 + .35 * rise, (.035 + .965 * rise) * profileRise, .79 + .21 * rise);
-    world.position.y = -2.05 * (1 - rise);
+    const reveal = atlasEnvironmentReveal(progress, bookAlreadyOpen);
+    air.setEntrance(reveal.clouds, reveal.distantRidges, reveal.nearRidges);
+    const rise = reveal.islands;
+    world.visible = rise > 0;
+    world.scale.set(1, profileRise, 1);
+    world.position.y = -3.2 * (1 - rise);
     havens.forEach(({ group }, index) => {
-      const settle = T.MathUtils.smootherstep(progress, .44 + index * .035, .74 + index * .045);
-      group.position.y = DESTINATIONS[index].site[1] - .72 * (1 - settle);
+      const settle = T.MathUtils.smootherstep(rise, index * .07, .86 + index * .04);
+      group.position.y = DESTINATIONS[index].site[1] - .42 * (1 - settle);
     });
-    const light = T.MathUtils.smoothstep(progress, .43, .98);
+    const light = reveal.road;
     road.lightRoute(light);
     const wick = T.MathUtils.smootherstep(progress, .16, .37);
     gutter.intensity = 12 + wick * (11 + 20 * Math.sin(Math.PI * light));
@@ -343,9 +344,11 @@ export function createAtlas(
 
   function applyIntro(elapsed: number, moveCamera = true) {
     const progress = Math.min(1, elapsed / ATLAS_REVEAL_MS);
-    const open = bookAlreadyOpen ? 1 : T.MathUtils.smootherstep(progress, .02, .51);
-    spine.unfold(open, bookAlreadyOpen ? 1 : T.MathUtils.smootherstep(progress, .20, .68));
-    revealEnvironment(earlyReveal + (1 - earlyReveal) * progress);
+    const open = bookAlreadyOpen ? 1 : T.MathUtils.smootherstep(progress, .53, .92);
+    spine.group.position.y = bookAlreadyOpen ? bookHeight : bookHeight -
+      4.4 * (1 - T.MathUtils.smootherstep(progress, .22, .52));
+    spine.unfold(open, bookAlreadyOpen ? 1 : T.MathUtils.smootherstep(progress, .58, .96));
+    revealEnvironment(progress);
     if (!moveCamera) return;
     applyEntryFraming(progress);
     const sweep = T.MathUtils.smootherstep(progress, .12, .96);
@@ -378,11 +381,7 @@ export function createAtlas(
       if (introElapsed >= ATLAS_INTRO_MS) finishIntro();
       else applyIntro(introElapsed);
     }
-    if (openingOffCanvas) {
-      const progress = journey.entryBook?.progress() ?? 0;
-      earlyReveal = .53 * T.MathUtils.smootherstep(progress, .55, 1);
-      revealEnvironment(earlyReveal);
-    }
+    if (openingOffCanvas) revealEnvironment(0);
     if (flight) {
       flight.elapsed += delta;
       const time = T.MathUtils.smootherstep(flight.elapsed, 0, ATLAS_FOCUS_MS);
@@ -694,6 +693,7 @@ export function createAtlas(
     const originalTargetX = introTarget.x;
     introTarget.x = portrait ? 3.3 : 2.65;
     applyIntro(0);
+    spine.group.position.y = bookHeight;
     spine.unfold(1, 1);
     frameEntryBook();
     const opening = handoff.open(bookBounds(), ready, portrait ? "portrait" : "wide");
@@ -729,7 +729,6 @@ export function createAtlas(
     previousOverview = null;
     openingFromLogin = Boolean(entryBook);
     bookAlreadyOpen = false;
-    earlyReveal = 0;
     introElapsed = 0;
     introStarts = null;
     for (const label of labels) {
@@ -1007,8 +1006,7 @@ export function createAtlas(
     : Promise.resolve();
   const warmupLimit = new Promise<void>((resolve) => { warmupTimer = window.setTimeout(resolve, 900); });
   const warmup = Promise.race([Promise.all([textures, air.textures, shaderWarmup]), warmupLimit]);
-  if (journey.entryBook) void Promise.allSettled([warmup, journey.entryBook.lifted]).then(present);
-  else void warmup.then(present, present);
+  void warmup.then(present, present);
 
   return {
     ready,

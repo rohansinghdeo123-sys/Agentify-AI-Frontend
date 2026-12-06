@@ -76,8 +76,9 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   water.rotation.x = -Math.PI / 2;
   water.renderOrder = -1;
   const mountains = new T.Group();
-  group.add(mountains);
-  addMountainRanges(mountains, compact);
+  const distantMountains = new T.Group();
+  group.add(mountains, distantMountains);
+  addMountainRanges(mountains, distantMountains, compact);
 
   const cloudLayer = clouds(group, compact, redraw);
 
@@ -102,9 +103,12 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
     daylight,
     starField,
     waterTime,
-    setEntrance(progress: number) {
-      cloudLayer.setCloudEntrance(progress);
-      mountains.position.y = -3.6 * (1 - progress);
+    setEntrance(clouds: number, distant: number, near: number) {
+      cloudLayer.setCloudEntrance(clouds);
+      distantMountains.visible = distant > 0;
+      distantMountains.position.y = -7.2 * (1 - distant);
+      mountains.visible = near > 0;
+      mountains.position.y = -8.4 * (1 - near);
     },
     ...cloudLayer,
   };

@@ -164,30 +164,40 @@ test("a returning email user can request a reset and sign in", async ({ page, is
 });
 
 test.describe("login book handoff", () => {
-  test("one book opens on Login, lifts, and continues into the 3D Atlas", async ({ page, isMobile }, testInfo) => {
+  test("clouds cover the Atlas before the same book rises, settles, and opens", async ({ page, isMobile }, testInfo) => {
     test.setTimeout(120_000);
     await mockEmailAccount(page, true);
     const theme = isMobile ? "dark" : "light";
     await page.addInitScript((value) => {
       localStorage.setItem("agentify-theme", value);
       const seen = new Map<string, string>();
-      let started: number | undefined;
+      let arrived: number | undefined;
       let original: HTMLElement | undefined;
       const remember = (element: HTMLElement) => {
         const phase = element.dataset.bookHandoff;
         if (!phase) return;
         original ??= element;
         if (element !== original) document.documentElement.dataset.testBookReplaced = "true";
-        if (phase === "unlatching" && started === undefined) started = performance.now();
-        if (phase === "traveling" && started !== undefined && !seen.has(phase)) {
-          document.documentElement.dataset.testLiftDuration = String(Math.round(performance.now() - started));
+        if (phase === "open" && arrived !== undefined && !seen.has(phase)) {
+          document.documentElement.dataset.testOpenDuration = String(Math.round(performance.now() - arrived));
         }
         if (element.dataset.bookPlayback) document.documentElement.dataset.testPlayback = element.dataset.bookPlayback;
         if (!seen.has(phase)) seen.set(phase, location.pathname);
       };
       const observer = new MutationObserver((records) => {
         for (const record of records) {
-          if (record.type === "attributes" && record.target instanceof HTMLElement) remember(record.target);
+          if (record.type === "attributes" && record.target instanceof HTMLElement) {
+            const layer = record.target;
+            if (layer.dataset.atlasArrival === "clouds" && arrived === undefined) {
+              arrived = performance.now();
+              seen.set("clouds", location.pathname);
+              const { left, top, width, height } = layer.getBoundingClientRect();
+              const atlas = layer.parentElement?.getBoundingClientRect();
+              document.documentElement.dataset.testCloudCoverage = String(Boolean(atlas &&
+                left === atlas.left && top === atlas.top && width === atlas.width && height === atlas.height));
+            }
+            remember(layer);
+          }
           for (const node of record.addedNodes) {
             if (!(node instanceof HTMLElement)) continue;
             if (node instanceof HTMLCanvasElement && node.closest("[data-atlas]") && original?.isConnected) {
@@ -198,16 +208,11 @@ test.describe("login book handoff", () => {
             const book = node.querySelector<HTMLElement>("[data-book-handoff]");
             if (book) remember(book);
           }
-          for (const node of record.removedNodes) {
-            if (node instanceof HTMLElement && !node.isConnected && node === original && started !== undefined) {
-              document.documentElement.dataset.testOpenDuration = String(Math.round(performance.now() - started));
-            }
-          }
         }
         if (seen.size) document.documentElement.dataset.testBookStages = [...seen.entries()]
           .map(([phase, path]) => `${phase}:${path}`).join(",");
       });
-      observer.observe(document, { childList: true, subtree: true, attributeFilter: ["data-book-handoff", "data-book-playback"] });
+      observer.observe(document, { childList: true, subtree: true, attributeFilter: ["data-book-handoff", "data-book-playback", "data-atlas-arrival"] });
     }, theme);
     const sprite = page.waitForResponse((response) => response.url().includes("/atlas/entry-book-journey-")
       && response.url().endsWith(`-${theme}.webp`) && response.ok());
@@ -235,7 +240,7 @@ test.describe("login book handoff", () => {
     await page.screenshot({ path: testInfo.outputPath(`entry-book-${theme}.png`), fullPage: true, animations: "disabled" });
 
     if (isMobile) {
-      // The book starts opening even while a cold dashboard response is pending.
+      // Even with a cold dashboard, the book waits for the Atlas to arrive under clouds.
       await page.route((url) => url.pathname === "/dashboard" && url.searchParams.has("_rsc"), async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 3000));
         await route.continue();
@@ -247,9 +252,10 @@ test.describe("login book handoff", () => {
     await page.getByRole("region", { name: "Sign in with email", exact: true })
       .getByRole("button", { name: "Sign in", exact: true }).click();
 
-    await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", /^unlatching:\/login,traveling:\/login,opening:\/(login|dashboard)$/);
-    expect(Number(await page.locator("html").getAttribute("data-test-lift-duration"))).toBeGreaterThanOrEqual(465);
     await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.locator("html")).toHaveAttribute("data-test-book-stages",
+      "covered:/login,clouds:/dashboard,rising:/dashboard,settled:/dashboard,opening:/dashboard,open:/dashboard");
+    await expect(page.locator("html")).toHaveAttribute("data-test-cloud-coverage", "true");
     const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
     await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
     await expect(page.locator("html")).toHaveAttribute("data-test-canvas-opened", "finished");
@@ -264,7 +270,7 @@ test.describe("login book handoff", () => {
     await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
     await expect(page.locator("html")).not.toHaveAttribute("data-test-book-replaced", "true");
     if (nativeWebGL) {
-      expect(Number(await page.locator("html").getAttribute("data-test-open-duration"))).toBeGreaterThanOrEqual(2100);
+      expect(Number(await page.locator("html").getAttribute("data-test-open-duration"))).toBeGreaterThanOrEqual(2350);
     }
     await atlas.getByRole("button", { name: "Skip intro" }).click();
     await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible();

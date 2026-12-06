@@ -311,7 +311,11 @@ export default function LoginPage() {
     const book = bookRef.current;
     let transition: ReturnType<typeof beginBookHandoff>;
     try {
-      if (book) transition = beginBookHandoff(book);
+      if (book) transition = beginBookHandoff(book, () => {
+        markJourneyIntroPlayed(journeySessionKeys(signedInUserId).intro);
+        getBookHandoff()?.cancel();
+        setShowSignedInStatus(true);
+      });
     } catch {
       getBookHandoff()?.cancel();
     }
@@ -321,11 +325,11 @@ export default function LoginPage() {
       return;
     }
 
-    // The cover starts opening here and the same motion continues during navigation.
+    // Start navigation as soon as the clouds cover the sign-in screen.
     router.prefetch("/dashboard");
     let active = true;
     let navigating = false;
-    void transition.lifted.then(() => {
+    void transition.covered.then(() => {
       if (!active) return;
       navigating = true;
       router.replace("/dashboard");
@@ -833,13 +837,6 @@ export default function LoginPage() {
               <div className={styles.bookScene} aria-hidden="true">
                 <div ref={bookRef} className={styles.book} data-login-atlas-book />
               </div>
-            )}
-            {signedInUserId && !showSignedIn && (
-              <button type="button" className={styles.introSkip} onClick={() => {
-                markJourneyIntroPlayed(journeySessionKeys(signedInUserId).intro);
-                getBookHandoff()?.cancel();
-                setShowSignedInStatus(true);
-              }}>Skip intro</button>
             )}
           </div>
 

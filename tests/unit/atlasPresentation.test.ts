@@ -1,27 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "@/features/atlas/scene/presentation";
+import { ATLAS_INTRO_MS, ATLAS_MARKERS_MS, ATLAS_REVEAL_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasEnvironmentReveal, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "@/features/atlas/scene/presentation";
 
 describe("Atlas presentation", () => {
   it("pushes in after the book opens, holds on the destinations, then settles at the overview", () => {
     expect(atlasIntroFraming(0, 0)).toEqual({ distance: 1, focus: 0 });
     expect(atlasIntroFraming(ATLAS_REVEAL_MS, 1)).toEqual({ distance: 1.07, focus: 0 });
-    expect(atlasIntroFraming(ATLAS_REVEAL_MS + 360, 1).distance).toBeCloseTo(.925);
-    expect(atlasIntroFraming(ATLAS_REVEAL_MS + 720, 1)).toEqual({ distance: .78, focus: 1 });
+    expect(atlasIntroFraming(ATLAS_REVEAL_MS + 250, 1).distance).toBeCloseTo(.925);
+    expect(atlasIntroFraming(ATLAS_REVEAL_MS + 500, 1)).toEqual({ distance: .78, focus: 1 });
     expect(atlasIntroFraming(ATLAS_REVEAL_MS + 960, 1)).toEqual({ distance: .78, focus: 1 });
-    expect(atlasIntroFraming(ATLAS_INTRO_MS - 340, 1).distance).toBeCloseTo(.89);
+    expect(atlasIntroFraming(ATLAS_INTRO_MS - 210, 1).distance).toBeCloseTo(.89);
     expect(atlasIntroFraming(ATLAS_INTRO_MS, 1)).toEqual({ distance: 1, focus: 0 });
   });
 
   it("sends each marker toward its own entrance and lights it before the next departure", () => {
-    const firstDeparture = ATLAS_REVEAL_MS + 180;
     for (let index = 0; index < 4; index++) {
-      const departure = firstDeparture + index * 880;
+      const departure = ATLAS_MARKERS_MS + index * MARKER_INTERVAL_MS;
       expect(atlasIntroMarker(departure - 1, index)).toEqual({ stage: "waiting", travel: 0, glow: 0 });
-      expect(atlasIntroMarker(departure + 310, index)).toEqual({ stage: "traveling", travel: .5, glow: 0 });
-      expect(atlasIntroMarker(departure + 740, index)).toEqual({ stage: "landed", travel: 1, glow: 1 });
-      if (index < 3) expect(atlasIntroMarker(departure + 740, index + 1).stage).toBe("waiting");
+      expect(atlasIntroMarker(departure + MARKER_TRAVEL_MS / 2, index)).toEqual({ stage: "traveling", travel: .5, glow: 0 });
+      const highlighted = departure + MARKER_TRAVEL_MS + 120;
+      expect(atlasIntroMarker(highlighted, index)).toEqual({ stage: "landed", travel: 1, glow: 1 });
+      if (index < 3) expect(atlasIntroMarker(highlighted, index + 1).stage).toBe("waiting");
     }
     expect(atlasIntroMarker(ATLAS_INTRO_MS, 3)).toEqual({ stage: "landed", travel: 1, glow: 0 });
+  });
+
+  it("covers the scene with clouds before the distant and near mountains rise in order", () => {
+    expect(atlasEnvironmentReveal(.4, false)).toEqual({ clouds: 1, distantRidges: 0, nearRidges: 0, islands: 0, road: 0 });
+    expect(atlasEnvironmentReveal(0, true)).toEqual({ clouds: 1, distantRidges: 0, nearRidges: 0, islands: 0, road: 0 });
+    expect(atlasEnvironmentReveal(.1, true).distantRidges).toBeGreaterThan(0);
+    expect(atlasEnvironmentReveal(.1, true).nearRidges).toBe(0);
+    expect(atlasEnvironmentReveal(.2, true).nearRidges).toBeGreaterThan(0);
+    expect(atlasEnvironmentReveal(1, true)).toEqual({ clouds: 1, distantRidges: 1, nearRidges: 1, islands: 1, road: 1 });
   });
 
   it("keeps native resolution for 4K and high-density portrait views at rest", () => {

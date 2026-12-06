@@ -85,6 +85,8 @@
   pointer-events: none;
 }
 
+.page:has(> [data-atlas-arrival]) .loading { visibility: hidden; }
+
 .page[data-atlas="loading"] .map { visibility: hidden; }
 
 .page[data-atlas="ready"] .map {

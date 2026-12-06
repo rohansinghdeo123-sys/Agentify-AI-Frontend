@@ -1,16 +1,95 @@
-.loginLayer {
+.portal {
   position: fixed;
   inset: 0;
-  z-index: 1;
+  z-index: 55;
+  overflow: hidden;
+  isolation: isolate;
   pointer-events: none;
+  background: #7c9b9f;
+  animation: cover-atlas 160ms ease-out both;
+}
+
+.portal[data-in-atlas] {
+  position: absolute;
+  z-index: 1;
+  animation: none;
+}
+
+.sky,
+.ridges,
+.mist {
+  position: absolute;
+  inset: 0;
+}
+
+.sky {
+  transform: scale(1.1);
+  background: linear-gradient(165deg, #e0ece720, #aac9c32a 52%, #2f6a7180),
+    url("/atlas/arrival-cloudscape.webp") center 54% / cover no-repeat;
+}
+
+.ridges {
+  opacity: 0;
+  background: url("/atlas/arrival-ridges.webp") center bottom / 100% 95% no-repeat;
+  mask-image: linear-gradient(to bottom, #000 68%, #0000 99%);
+}
+
+.mist {
+  inset: -13%;
+  opacity: .85;
+  background:
+    url("/atlas/cloud-veil.webp") 10% 106% / 75% 48% no-repeat,
+    url("/atlas/cloud-crown.webp") 105% 98% / 60% 52% no-repeat,
+    url("/atlas/cloud-ridge.webp") 110% -8% / 62% 44% no-repeat;
+}
+
+@media (orientation: portrait) {
+  .ridges { background-size: 170% 64%; }
+
+  .mist {
+    background-position: 8% 89%, 96% 94%, 100% 18%;
+    background-size: 126% auto, 104% auto, 82% auto;
+  }
+}
+
+:global([data-theme="dark"]) .portal { background-color: #203a48; }
+:global([data-theme="dark"]) .sky {
+  background-image: linear-gradient(155deg, #0c2c4360, #102f4c91 54%, #041c2ee0),
+    url("/atlas/arrival-cloudscape.webp");
+}
+:global([data-theme="dark"]) .mist {
+  filter: brightness(.68) saturate(.78);
+}
+:global([data-theme="dark"]) .ridges { filter: brightness(.68) saturate(.78); }
+
+.skip {
+  position: absolute;
+  inset-inline-start: max(1rem, env(safe-area-inset-left));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 1;
+  min-height: 2.75rem;
+  padding-inline: .85rem;
+  border: 1px solid var(--ds-border);
+  border-radius: .62rem;
+  color: var(--ds-text-primary);
+  background: var(--ds-surface-elevated);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.skip:focus-visible { outline: 2px solid var(--ds-accent-teal); outline-offset: 2px; }
+
+@keyframes cover-atlas {
+  from { opacity: .48; }
+  to { opacity: 1; }
 }
 
 .flight {
-  position: fixed;
-  z-index: 55;
+  position: absolute;
   overflow: hidden;
   pointer-events: none;
   transform-origin: top left;
+  visibility: hidden;
 }
 
 .sheet {
@@ -22,8 +101,13 @@
   will-change: transform;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .flight { display: none; }
+.leather {
+  position: absolute;
+  background: center / 100% 100% no-repeat;
 }
 
-:global(html[data-motion="reduced"]) .flight { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .portal { display: none; }
+}
+
+:global(html[data-motion="reduced"]) .portal { display: none; }

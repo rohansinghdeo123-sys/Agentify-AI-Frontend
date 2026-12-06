@@ -1,17 +1,28 @@
 import { DESTINATIONS } from "./layout";
 
-export const ATLAS_REVEAL_MS = 2240;
-const ATLAS_ARRIVAL_MS = ATLAS_REVEAL_MS + 720;
-const ATLAS_MARKERS_MS = ATLAS_REVEAL_MS + 180;
-const MARKER_TRAVEL_MS = 620;
-const MARKER_INTERVAL_MS = 880;
+export const ATLAS_REVEAL_MS = 1100;
+const ATLAS_ARRIVAL_MS = ATLAS_REVEAL_MS + 500;
+export const ATLAS_MARKERS_MS = ATLAS_REVEAL_MS + 80;
+export const MARKER_TRAVEL_MS = 380;
+export const MARKER_INTERVAL_MS = 535;
 const ATLAS_SETTLE_MS = ATLAS_MARKERS_MS + DESTINATIONS.length * MARKER_INTERVAL_MS;
-export const ATLAS_INTRO_MS = ATLAS_SETTLE_MS + 680;
+export const ATLAS_INTRO_MS = ATLAS_SETTLE_MS + 420;
 export const ATLAS_FOCUS_MS = 540;
 
 function easeBetween(elapsed: number, start: number, end: number) {
   const time = Math.min(1, Math.max(0, (elapsed - start) / (end - start)));
   return time * time * time * (time * (time * 6 - 15) + 10);
+}
+
+export function atlasEnvironmentReveal(progress: number, bookSettled: boolean) {
+  const trigger = bookSettled ? 0 : .57;
+  return {
+    clouds: bookSettled ? 1 : easeBetween(progress, 0, .22),
+    distantRidges: easeBetween(progress, trigger, .88),
+    nearRidges: easeBetween(progress, trigger + .12, 1),
+    islands: easeBetween(progress, trigger + .13, .96),
+    road: easeBetween(progress, trigger + .27, 1),
+  };
 }
 
 export function atlasIntroFraming(elapsed: number, overviewBlend: number) {
