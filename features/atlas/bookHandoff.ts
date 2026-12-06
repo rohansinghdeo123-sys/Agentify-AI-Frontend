@@ -6,6 +6,7 @@ type OpeningProfile = "wide" | "portrait";
 
 export type BookHandoff = {
   lifted: Promise<void>;
+  opened: Promise<void>;
   progress: () => number;
   holdForAtlas: () => void;
   align: (destination: BookRectangle) => void;
@@ -70,11 +71,6 @@ function frameRect(rect: BookRectangle, silhouette: BookRectangle): BookRectangl
   return { width, height, left: rect.left - silhouette.left * width, top: rect.top - silhouette.top * height };
 }
 
-function transformBetween(source: BookRectangle, target: BookRectangle, blend = 0, lift = 0) {
-  const ratio = 1 - blend;
-  return `translate3d(${(source.left - target.left) * ratio}px, ${(source.top - target.top) * ratio - lift}px, 0) scale(${1 + (source.width / target.width - 1) * ratio}, ${1 + (source.height / target.height - 1) * ratio})`;
-}
-
 // These transforms let the compositor animate both the geometry film and its
 // viewport position while Next.js prepares the dashboard and WebGL warms up.
 const film = Array.from({ length: GRID * GRID }, (_, index) => ({
@@ -107,6 +103,10 @@ export function beginBookHandoff(source: HTMLElement) {
   stage.append(layer);
 
   const { cover, spread } = framing[profile];
+  const cellWidth = sprite.image.naturalWidth / GRID;
+  const cellHeight = sprite.image.naturalHeight / GRID;
+  book.style.width = `${cellWidth}px`;
+  book.style.height = `${cellHeight}px`;
   const inView = rect.top < window.innerHeight && rect.bottom > 0;
   const sourceFrame = frameRect({
     width: rect.width, height: rect.height,
@@ -121,8 +121,13 @@ export function beginBookHandoff(source: HTMLElement) {
   const lifted = new Promise<void>((resolve) => { resolveLift = resolve; });
   const started = performance.now();
 
+  function transformBetween(source: BookRectangle, target: BookRectangle, blend = 0, lift = 0) {
+    const ratio = 1 - blend;
+    return `translate3d(${(source.left - target.left) * ratio}px, ${(source.top - target.top) * ratio - lift}px, 0) scale(${(target.width + (source.width - target.width) * ratio) / cellWidth}, ${(target.height + (source.height - target.height) * ratio) / cellHeight})`;
+  }
+
   function place({ left, top, width, height }: BookRectangle) {
-    Object.assign(book.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+    Object.assign(book.style, { left: `${left}px`, top: `${top}px`, transform: `scale(${width / cellWidth}, ${height / cellHeight})` });
   }
   place(destinationFrame);
   stage.dataset.bookExit = "";
@@ -134,11 +139,19 @@ export function beginBookHandoff(source: HTMLElement) {
     { offset: .22, transform: transformBetween(sourceFrame, destinationFrame, .025, 4), easing: EASE },
     { offset: .66, transform: transformBetween(sourceFrame, destinationFrame, .86, Math.min(window.innerHeight * .062, 64)),
       easing: "cubic-bezier(.24, .68, .35, 1)" },
-    { offset: 1, transform: "none" },
+    { offset: 1, transform: book.style.transform },
   ], { duration: FLIGHT_MS });
 
   const progress = () => Math.max(0, Math.min(1, (performance.now() - started) / FLIGHT_MS));
   const playback = motion.finished.then(() => undefined, () => undefined);
+  async function settle() {
+    await playback;
+    let activeMovement: Animation;
+    do {
+      activeMovement = movement;
+      await activeMovement.finished.catch(() => undefined);
+    } while (activeMovement !== movement);
+  }
   let timeout = window.setTimeout(cancel, 15_000);
   const liftTimer = window.setTimeout(() => {
     if (book.isConnected) {
@@ -173,15 +186,16 @@ export function beginBookHandoff(source: HTMLElement) {
     if (!book.isConnected || openingReserved || fading) return;
     fading = true;
     void (async () => {
-      await playback;
+      await settle();
       if (!book.isConnected) return;
-      await book.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" }).finished;
+      await book.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 290, easing: "ease-in-out", fill: "forwards" }).finished;
       cancel();
     })().catch(cancel);
   }
 
   const handoff: BookHandoff = {
     lifted,
+    opened: playback,
     progress,
     holdForAtlas() {
       if (arriving || !book.isConnected) return;
@@ -198,8 +212,8 @@ export function beginBookHandoff(source: HTMLElement) {
       movement.cancel();
       destinationFrame = frame;
       place(frame);
-      movement = book.animate([{ transform: transformBetween(before, frame) }, { transform: "none" }],
-        { duration: Math.max(0, FLIGHT_MS - (performance.now() - started)), easing: EASE });
+      movement = book.animate([{ transform: transformBetween(before, frame) }, { transform: book.style.transform }],
+        { duration: Math.max(180, FLIGHT_MS - (performance.now() - started)), easing: EASE });
     },
     open(destination, ready, atlasProfile) {
       if (!book.isConnected || fading || profile !== atlasProfile || !destination.width || !destination.height) return;
@@ -207,7 +221,7 @@ export function beginBookHandoff(source: HTMLElement) {
       return (async () => {
         if (!await ready || !book.isConnected) { cancel(); return; }
         handoff.align(destination);
-        await playback;
+        await settle();
       })().catch(cancel);
     },
     reveal,

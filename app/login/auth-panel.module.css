@@ -331,7 +331,7 @@
   filter: drop-shadow(0 19px 26px #0008);
 }
 
-@media (min-width: 640px) and (orientation: landscape) {
+@media (min-width: 768px) and (min-height: 880px) and (orientation: landscape) {
   .stage { order: 1; }
 }
 
@@ -339,7 +339,7 @@
   .layout { max-width: 80rem; }
 
   .stage:not([data-login-confirmed]) {
-    --book-height: min(clamp(29rem, 64vh, 40rem), calc((100vw - 4rem) / 1.76));
+    --book-height: min(clamp(29rem, 64vh, 40rem), calc((100vw - 4rem) / 1.7));
     min-height: var(--book-height);
     max-width: calc(var(--book-height) * 1.96);
     justify-items: start;
@@ -367,11 +367,38 @@
   .layout :global(.auth-lede) { margin-top: .8rem !important; }
 }
 
+@media (min-width: 768px) and (max-height: 879px) {
+  .stage:not([data-login-confirmed]) {
+    --book-height: min(clamp(27rem, 61vh, 34rem), calc((100vw - 4rem) / 1.7));
+    align-items: start;
+    margin-top: .9rem;
+    padding-block: .65rem 1.25rem;
+  }
+
+  .book { inset-block-start: 0; translate: none; }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .card .action {
+    gap: .5rem;
+    padding-inline: .55rem;
+    font-size: .84rem;
+  }
+}
+
+@media (min-width: 768px) and (max-height: 759px) {
+  .header { padding-block: .85rem !important; }
+  .layout { padding-block-start: .6rem !important; }
+}
+
 @media (max-width: 767px) {
   .stage:not([data-login-confirmed]) {
     justify-items: start;
-    padding-block: clamp(3rem, 15vw, 5rem) 1.1rem;
+    padding-block: clamp(2.5rem, 12vw, 4.25rem) 1.1rem;
   }
+
+  .stage > .card { width: calc(100% - clamp(2.25rem, 10vw, 3.1rem)); }
+  .book { inset-inline-end: -.45rem; }
 }
 
 @media (orientation: portrait) {

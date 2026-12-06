@@ -190,6 +190,10 @@ test.describe("login book handoff", () => {
           if (record.type === "attributes" && record.target instanceof HTMLElement) remember(record.target);
           for (const node of record.addedNodes) {
             if (!(node instanceof HTMLElement)) continue;
+            if (node instanceof HTMLCanvasElement && node.closest("[data-atlas]") && original?.isConnected) {
+              const animation = original.firstElementChild?.getAnimations()[0];
+              document.documentElement.dataset.testCanvasOpened = animation?.playState;
+            }
             remember(node);
             const book = node.querySelector<HTMLElement>("[data-book-handoff]");
             if (book) remember(book);
@@ -220,7 +224,7 @@ test.describe("login book handoff", () => {
     expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + 125);
     expect(bookRect.x).toBeGreaterThan(formRect.x);
     expect(bookRect.x).toBeLessThan(formRect.x + formRect.width);
-    expect(bookRect.x + bookRect.width).toBeGreaterThan(formRect.x + formRect.width);
+    expect(bookRect.x + bookRect.width - formRect.x - formRect.width).toBeGreaterThan(isMobile ? 34 : 95);
     if (!isMobile) expect(bookRect.x - formRect.x).toBeGreaterThan(200);
     expect(await form.evaluate((element) => {
       const { left, top, width } = element.getBoundingClientRect();
@@ -248,6 +252,7 @@ test.describe("login book handoff", () => {
     await expect(page).toHaveURL(/\/dashboard$/);
     const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
     await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
+    await expect(page.locator("html")).toHaveAttribute("data-test-canvas-opened", "finished");
     await expect(atlas.getByRole("button", { name: "Skip intro" })).toBeVisible();
     if (nativeWebGL) {
       await expect(page.locator("html")).toHaveAttribute("data-test-playback", "composited");

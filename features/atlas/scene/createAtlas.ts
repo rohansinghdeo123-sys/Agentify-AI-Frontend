@@ -12,6 +12,7 @@ import { terrain } from "./terrain";
 import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
+import { atlasReflectionTexture } from "./reflections";
 import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasIntroFraming, atlasIntroMarker, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 import { bookArrivalFrame, type BookHandoff, type BookRectangle } from "../bookHandoff";
 
@@ -36,6 +37,7 @@ type JourneyOptions = {
   onIntroChange: (playing: boolean) => void;
   onSelect: (id: Destination) => void;
   entryBook?: BookHandoff;
+  packedReflections?: Uint16Array | null;
 };
 
 function makeFocusPass(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
@@ -165,8 +167,9 @@ export function createAtlas(
 
   const scene = new T.Scene();
   scene.fog = new T.FogExp2(0x265855, .012);
-  let environment = software ? null : makeEnvironment(renderer);
-  scene.environment = environment?.texture ?? null;
+  const reflection = !software && journey.packedReflections ? atlasReflectionTexture(journey.packedReflections) : null;
+  let environment = software || reflection ? null : makeEnvironment(renderer);
+  scene.environment = reflection ?? environment?.texture ?? null;
   scene.environmentIntensity = .57;
   const fill = new T.HemisphereLight(0xb2f0dc, 0x243a35, 1.18);
   scene.add(fill);
@@ -436,7 +439,6 @@ export function createAtlas(
       }
       if (revealBookOnFrame) {
         revealBookOnFrame = false;
-        surface.parentElement?.removeAttribute("data-book-arrival");
         journey.entryBook?.finishOpening();
       }
     } catch {
@@ -750,6 +752,7 @@ export function createAtlas(
     introRequested = false;
     if (introElapsed === null) return;
     if (openingOffCanvas || revealBookOnFrame) stopEntryOpening();
+    surface.parentElement?.removeAttribute("data-book-arrival");
     clearEntryFraming();
     introElapsed = null;
     introStarts = null;
@@ -961,11 +964,6 @@ export function createAtlas(
     if (disposed || paused) return;
     try {
       if (introRequested && !reduced) {
-        if (!software && !document.hidden) {
-          // Upload the visible world and its shadow map before the book moves.
-          syncResolution(true);
-          renderScene();
-        }
         playIntro();
       }
       invalidate();
@@ -978,8 +976,8 @@ export function createAtlas(
     focusPass?.dispose();
     focusPass = undefined;
     environment?.dispose();
-    environment = software ? null : makeEnvironment(renderer);
-    scene.environment = environment?.texture ?? null;
+    environment = software || reflection ? null : makeEnvironment(renderer);
+    scene.environment = reflection ?? environment?.texture ?? null;
     renderer.shadowMap.needsUpdate = true;
     paused = false;
     onAvailabilityChange(true);
@@ -1064,6 +1062,7 @@ export function createAtlas(
         }
       });
       environment?.dispose();
+      reflection?.dispose();
       focusPass?.dispose();
       key.shadow.dispose();
       renderer.dispose();

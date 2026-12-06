@@ -94,6 +94,7 @@ export default function LearningJourney({
     let lighting: Animation | undefined;
     const entryBook = getBookHandoff();
     entryBook?.holdForAtlas();
+    const reflectionLoad = new AbortController();
     function rememberIntro() {
       markJourneyIntroPlayed(introKey);
     }
@@ -133,7 +134,19 @@ export default function LearningJourney({
     const preferences = new MutationObserver(syncPreferences);
     preferences.observe(root, { attributes: true, attributeFilter: ["data-theme", "data-motion"] });
     motion.addEventListener("change", syncPreferences);
-    void import("@/features/atlas/scene/createAtlas").then(async ({ createAtlas }) => {
+    const reflect = import("@/features/atlas/scene/reflections").then(async ({ loadAtlasReflections }) => {
+      if (cancelled) return null;
+      const deadline = window.setTimeout(() => reflectionLoad.abort(), 1200);
+      try {
+        return await loadAtlasReflections(reflectionLoad.signal);
+      } finally {
+        window.clearTimeout(deadline);
+      }
+    });
+    async function loadAtlas() {
+      const [{ createAtlas }, packedReflections] = await Promise.all([
+        import("@/features/atlas/scene/createAtlas"), reflect, entryBook?.opened,
+      ]);
       if (cancelled || !surface.current) return;
       const runtime = createAtlas(surface.current, markers.current, (available) => {
         if (cancelled) return;
@@ -142,6 +155,7 @@ export default function LearningJourney({
         restoreFocus();
       }, {
         entryBook,
+        packedReflections,
         onIntroChange(playing) {
           if (cancelled) return;
           if (playing) {
@@ -180,7 +194,8 @@ export default function LearningJourney({
         setAtlasPhase(available ? "ready" : "fallback");
         restoreFocus();
       }
-    }).catch(() => {
+    }
+    void loadAtlas().catch(() => {
       if (cancelled) return;
       setPlaying(false);
       setAtlasPhase("fallback");
@@ -188,6 +203,7 @@ export default function LearningJourney({
     });
     return () => {
       cancelled = true;
+      reflectionLoad.abort();
       cancelAnimationFrame(focusFrame);
       preferences.disconnect();
       lighting?.cancel();
