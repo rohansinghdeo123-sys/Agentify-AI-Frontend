@@ -292,6 +292,8 @@
   translate: 0 5px;
 }
 
+.stage[data-book-exit] .book { visibility: hidden; }
+
 .bookScene {
   position: absolute;
   inset: 0;

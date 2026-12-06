@@ -1,319 +1,306 @@
 import styles from "./book-handoff.module.css";
 
 export type BookRectangle = { left: number; top: number; width: number; height: number };
-type Theme = "light" | "dark";
-type OpeningProfile = "wide" | "portrait";
 
 export type BookHandoff = {
   covered: Promise<void>;
-  opened: Promise<void>;
-  enterAtlas: (surface: HTMLElement) => void;
+  enterAtlas: (surface: HTMLElement, onSkip: () => void) => void;
+  hasOpened: () => boolean;
   align: (destination: BookRectangle) => void;
-  open: (destination: BookRectangle, ready: Promise<boolean>, profile: OpeningProfile) => Promise<void> | undefined;
+  open: (destination: BookRectangle, ready: Promise<boolean>) => Promise<void> | undefined;
   reveal: () => void;
   finishOpening: () => void;
   cancel: () => void;
 };
 
-// The normalized cover and spread silhouettes of the rendered frame sheets.
-const framing = {
-  wide: { cover: { left: .516405, top: .259325, width: .393723, height: .667851 },
-    spread: { left: .024251, top: .490231, width: .950071, height: .275311 }, aspect: 666 / 155 },
-  portrait: { cover: { left: .655529, top: .314199, width: .21957, height: .567976 },
-    spread: { left: .027049, top: .503021, width: .961814, height: .489426 }, aspect: 1209 / 324 },
-};
-const GRID = 8;
-const COVER_MS = 160;
-const RISE_START = 390;
-const SETTLE_MS = 1510;
-const OPEN_START = 1630;
-const FLIGHT_MS = 2590;
-const EASE = "cubic-bezier(.30, .62, .26, 1)";
+const COVER_WIDTH = 276;
+const COVER_HEIGHT = 376;
+const OPEN_ANGLE = 65;
+const OPEN_DEPTH = COVER_HEIGHT * Math.cos(OPEN_ANGLE * Math.PI / 180);
+const LIFT_MS = 1120;
+const OPEN_MS = 1180;
+const EASE = "cubic-bezier(.25, .62, .26, 1)";
 const HANDOFF_KEY = Symbol.for("agentify.atlas.book-handoff");
 type HandoffWindow = Window & { [HANDOFF_KEY]?: BookHandoff };
-type Sprite = { image: HTMLImageElement; decoded: boolean };
-let preloaded: { mode: Theme; profile: OpeningProfile; full: Sprite; compact: Sprite } | undefined;
 
-const theme = (): Theme => document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-const profileFor = (width: number, height: number): OpeningProfile => width / height <= .58 ? "portrait" : "wide";
+const theme = () => document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 const reduced = () => document.documentElement.dataset.motion === "reduced" ||
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function preloadSprite(src: string): Sprite {
-  const image = new Image();
-  const sprite = { image, decoded: false };
-  image.fetchPriority = "low";
-  image.src = src;
-  void image.decode().then(() => { sprite.decoded = true; }, () => undefined);
-  return sprite;
-}
+const saveData = () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+const warmed = new Set<string>();
 
 export function bookArrivalFrame(width: number, height: number): BookRectangle {
-  const profile = profileFor(width, height);
-  const spreadWidth = width * (profile === "portrait" ? .9 : .68);
-  const spreadHeight = spreadWidth / framing[profile].aspect;
-  return { left: (width - spreadWidth) / 2, top: height * (profile === "portrait" ? .66 : .68) - spreadHeight / 2,
-    width: spreadWidth, height: spreadHeight };
+  const portrait = width / height <= .58;
+  const spreadWidth = width * (portrait ? .84 : .68);
+  const spreadHeight = spreadWidth / (portrait ? 1209 / 324 : 666 / 155);
+  return {
+    left: (width - spreadWidth) / 2, top: height * (portrait ? .66 : .68) - spreadHeight / 2,
+    width: spreadWidth, height: spreadHeight,
+  };
 }
 
 export function preloadBookJourney() {
-  if (reduced() || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
-  const mode = theme();
-  const profile = profileFor(window.innerWidth, window.innerHeight);
-  if (preloaded?.mode === mode && preloaded.profile === profile) return;
-
-  const clouds = new Image();
-  clouds.fetchPriority = "low";
-  clouds.src = "/atlas/arrival-cloudscape.webp";
-  const ridges = new Image();
-  ridges.fetchPriority = "low";
-  ridges.src = "/atlas/arrival-ridges.webp";
-
-  const compact = preloadSprite(`/atlas/entry-book-journey-compact-${profile}-${mode}.webp`);
-  const full = preloadSprite(`/atlas/entry-book-journey-${profile}-${mode}.webp`);
-  preloaded = { mode, profile, compact, full };
+  if (reduced() || saveData()) return;
+  for (const path of ["/atlas/arrival-cloudscape.webp", "/atlas/cloud-veil.webp", `/atlas/entry-book-stage-${theme()}.webp`]) {
+    if (warmed.has(path)) continue;
+    warmed.add(path);
+    const image = new Image();
+    image.fetchPriority = "low";
+    image.src = path;
+  }
 }
 
 export function getBookHandoff() {
   return typeof window === "undefined" ? undefined : (window as HandoffWindow)[HANDOFF_KEY];
 }
 
-function frameRect(rect: BookRectangle, silhouette: BookRectangle): BookRectangle {
-  const width = rect.width / silhouette.width;
-  const height = rect.height / silhouette.height;
-  return { width, height, left: rect.left - silhouette.left * width, top: rect.top - silhouette.top * height };
+function part(className: string) {
+  const element = document.createElement("div");
+  element.className = className;
+  return element;
 }
 
-// These transforms let the compositor animate both the geometry film and its
-// viewport position while Next.js prepares the dashboard and WebGL warms up.
-const film = Array.from({ length: GRID * GRID }, (_, index) => ({
-  transform: `translate3d(${-100 * (index % GRID) / GRID}%, ${-100 * Math.floor(index / GRID) / GRID}%, 0)`,
-  easing: "steps(1, end)",
-}));
+function position(left: number, top: number, scaleX: number, scaleY = scaleX) {
+  return `translate3d(${left}px, ${top}px, 0) scale(${scaleX}, ${scaleY})`;
+}
+
+function spreadPose(rect: BookRectangle) {
+  return position(rect.left + rect.width / 2, rect.top, rect.width / (2 * COVER_WIDTH), rect.height / OPEN_DEPTH);
+}
 
 export function beginBookHandoff(source: HTMLElement, onSkip: () => void) {
   const host = window as HandoffWindow;
-  const profile = profileFor(window.innerWidth, window.innerHeight);
-  const mode = theme();
-  const clips = preloaded;
-  if (host[HANDOFF_KEY] || reduced() || document.hidden || !Element.prototype.animate ||
-    clips?.mode !== mode || clips.profile !== profile) return;
-  const sprite = clips.full.decoded ? clips.full : clips.compact;
-  if (!sprite.decoded) return;
+  if (host[HANDOFF_KEY] || reduced() || document.hidden || !Element.prototype.animate) return;
   const stage = source.closest<HTMLElement>("[data-login-book-stage]");
-  const rect = source.getBoundingClientRect();
-  if (!rect.width || !rect.height || !stage) return;
+  const sourceRect = source.getBoundingClientRect();
+  if (!stage || !sourceRect.width || !sourceRect.height) return;
 
-  const layer = document.createElement("div");
-  const sky = document.createElement("div");
-  const ridges = document.createElement("div");
-  const mist = document.createElement("div");
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const size = Math.min(width * .48, height * .33, 288);
+  const upright = size / COVER_WIDTH;
+  const center = (width - size) / 2;
+  const hover = Math.max(64, height * .58 - COVER_HEIGHT * upright / 2);
+  const startTop = Math.max(-sourceRect.height * .55, Math.min(height * .91, sourceRect.top));
+  const sourcePose = position(sourceRect.left, startTop, sourceRect.width / COVER_WIDTH, sourceRect.height / COVER_HEIGHT);
+
+  const layer = part(styles.portal);
+  const sky = part(styles.sky);
+  const ridges = part(styles.ridges);
+  const mist = part(styles.mist);
+  const book = part(styles.flight);
+  const volume = part(styles.volume);
+  const cover = part(styles.cover);
+  const paper = part(styles.paperBack);
+  const pages = part(styles.pages);
+  const leaf = part(styles.leaf);
+  const leather = part(styles.leather);
   const skip = document.createElement("button");
-  const book = document.createElement("div");
-  const sheet = document.createElement("div");
-  const leather = document.createElement("div");
-  layer.className = styles.portal;
-  layer.dataset.atlasArrival = "cover";
-  sky.className = styles.sky;
-  sky.setAttribute("aria-hidden", "true");
-  ridges.className = styles.ridges;
-  ridges.setAttribute("aria-hidden", "true");
-  mist.className = styles.mist;
-  mist.setAttribute("aria-hidden", "true");
+  const mode = theme();
+  layer.dataset.atlasArrival = "departing";
+  if (saveData()) layer.dataset.economy = "";
+  book.dataset.bookHandoff = "departing";
+  book.setAttribute("aria-hidden", "true");
+  book.style.transform = sourcePose;
+  volume.style.setProperty("--page-art", `url("/atlas/entry-book-stage-${mode}.webp")`);
+  leather.style.backgroundImage = getComputedStyle(source).backgroundImage;
+  cover.append(leather, paper);
+  volume.append(pages, leaf, cover);
+  book.append(volume);
   skip.className = styles.skip;
   skip.type = "button";
   skip.textContent = "Skip intro";
-  skip.addEventListener("click", onSkip);
-  book.className = styles.flight;
-  book.dataset.bookHandoff = "covered";
-  book.dataset.bookPlayback = sprite === clips.full ? "composited" : "compact";
-  book.setAttribute("aria-hidden", "true");
-  sheet.className = styles.sheet;
-  sheet.style.backgroundImage = `url("${sprite.image.src}")`;
-  leather.className = styles.leather;
-  leather.style.backgroundImage = `url("/atlas/entry-book-cover-${mode}.webp")`;
-  book.append(sheet, leather);
+  let skipAction = onSkip;
+  skip.addEventListener("click", () => {
+    skipAction();
+    cancel();
+  });
   layer.append(sky, ridges, book, mist, skip);
   document.body.append(layer);
+  stage.dataset.bookExit = "";
 
-  const { cover, spread } = framing[profile];
-  Object.assign(leather.style, { insetInlineStart: `${cover.left * 100}%`, top: `${cover.top * 100}%`,
-    width: `${cover.width * 100}%`, height: `${cover.height * 100}%` });
-  const cellWidth = sprite.image.naturalWidth / GRID;
-  const cellHeight = sprite.image.naturalHeight / GRID;
-  book.style.width = `${cellWidth}px`;
-  book.style.height = `${cellHeight}px`;
-  let destinationFrame: BookRectangle | undefined;
-  let openingReserved = false;
+  const animations: Animation[] = [];
+  let atlas: HTMLElement | undefined;
+  let movement: Animation;
+  let destination: BookRectangle | undefined;
+  let openComplete = false;
+  let reserved = false;
+  let fadeRequested = false;
   let fading = false;
   let resolveCovered!: () => void;
   let resolveOpened!: () => void;
   const covered = new Promise<void>((resolve) => { resolveCovered = resolve; });
   const opened = new Promise<void>((resolve) => { resolveOpened = resolve; });
-  let movement: Animation | undefined;
-  let motion: Animation | undefined;
-  const cloudDrift = sky.animate([{ transform: "translate3d(0,0,0) scale(1.1)" }, {
-    transform: "translate3d(-3%,2%,0) scale(1.14)",
-  }], { duration: 6800, easing: "ease-in-out", iterations: Infinity, direction: "alternate" });
-  let mistDrift: Animation | undefined;
-  let ridgeRise: Animation | undefined;
-  let coverBlend: Animation[] = [];
-  let started = 0;
-  const cues: number[] = [];
 
-  function transformBetween(source: BookRectangle, target: BookRectangle, blend = 0, lift = 0) {
-    const ratio = 1 - blend;
-    return `translate3d(${(source.left - target.left) * ratio}px, ${(source.top - target.top) * ratio - lift}px, 0) scale(${(target.width + (source.width - target.width) * ratio) / cellWidth}, ${(target.height + (source.height - target.height) * ratio) / cellHeight})`;
+  function animate(element: HTMLElement, frames: Keyframe[], options: KeyframeAnimationOptions) {
+    const animation = element.animate(frames, options);
+    animations.push(animation);
+    return animation;
   }
 
-  function place({ left, top, width, height }: BookRectangle) {
-    const origin = layer.getBoundingClientRect();
-    Object.assign(book.style, { left: `${left - origin.left}px`, top: `${top - origin.top}px`,
-      transform: `scale(${width / cellWidth}, ${height / cellHeight})` });
+  function phase(name: string) {
+    book.dataset.bookHandoff = name;
+    layer.dataset.atlasArrival = name;
   }
-  stage.dataset.bookExit = "";
-  const coverTimer = window.setTimeout(resolveCovered, COVER_MS);
 
-  async function settle() {
-    await opened;
-    let activeMovement: Animation | undefined;
-    do {
-      activeMovement = movement;
-      await activeMovement?.finished.catch(() => undefined);
-    } while (activeMovement !== movement);
-  }
-  let timeout = window.setTimeout(cancel, 15_000);
+  animate(sky, [{ opacity: 0, transform: "scale(1.04)" },
+    { offset: .30, opacity: 1 }, { opacity: 1, transform: "scale(1.10)" }],
+    { duration: 590, easing: EASE, fill: "both" });
+  animate(mist, [
+    { opacity: 0, transform: "translate3d(-8%, 9%, 0)" },
+    { offset: .19, opacity: .85 },
+    { offset: .47, opacity: .72, transform: "translate3d(2%, 1%, 0)" },
+    { opacity: .39, transform: "translate3d(11%, 15%, 0)" },
+  ], { duration: 2450, easing: EASE, fill: "both" });
+  const hoverPose = position(center, hover, upright);
+  movement = animate(book, [
+    { transform: sourcePose, easing: "ease-in" },
+    { offset: .30, transform: position(sourceRect.left * .63 + center * .37, height * .70, upright * .89), easing: EASE },
+    { offset: .76, transform: position(center, hover - 13, upright * 1.025), easing: "ease-in-out" },
+    { transform: hoverPose },
+  ], { duration: LIFT_MS, fill: "forwards" });
+  animate(volume, [
+    { transform: "perspective(1100px) rotateY(0deg) rotateZ(0deg)" },
+    { offset: .40, transform: "perspective(1100px) rotateY(-20deg) rotateZ(-8deg)" },
+    { transform: "perspective(1100px) rotateY(-9deg) rotateZ(0deg)" },
+  ], { duration: LIFT_MS, easing: "ease-in-out", fill: "forwards" });
+  const waiting = animate(book, [
+    { translate: "0 0" }, { translate: "0 -8px" },
+  ], { delay: LIFT_MS, duration: 1050, iterations: Infinity, direction: "alternate", easing: "ease-in-out" });
+
+  const coverTimer = window.setTimeout(resolveCovered, 140);
+  let timeout = window.setTimeout(cancel, 12_000);
   const routeWatch = window.setInterval(() => {
     if (reduced() || document.hidden || !/^\/(login|dashboard)\/?$/.test(location.pathname)) cancel();
-  }, 120);
+  }, 140);
 
   function cancel() {
     resolveCovered();
     resolveOpened();
     window.clearTimeout(timeout);
     window.clearTimeout(coverTimer);
-    cues.forEach((cue) => window.clearTimeout(cue));
     window.clearInterval(routeWatch);
-    movement?.cancel();
-    motion?.cancel();
-    cloudDrift.cancel();
-    mistDrift?.cancel();
-    ridgeRise?.cancel();
-    coverBlend.forEach((animation) => animation.cancel());
+    for (const animation of animations) animation.cancel();
     layer.remove();
     stage?.removeAttribute("data-book-exit");
     if (host[HANDOFF_KEY] === handoff) delete host[HANDOFF_KEY];
   }
 
-  function reveal() {
-    if (!book.isConnected || openingReserved || fading) return;
+  async function waitForOpening() {
+    await opened;
+    // Alignment can change after device rotation or the browser toolbar resizes.
+    let active: Animation;
+    do {
+      active = movement;
+      await active.finished.catch(() => undefined);
+    } while (movement !== active);
+  }
+
+  function fade() {
+    if (!layer.isConnected || reserved || !fadeRequested || fading) return;
     fading = true;
-    void (async () => {
-      await settle();
-      if (!book.isConnected) return;
+    void waitForOpening().then(() => {
+      if (!layer.isConnected) return;
       layer.dataset.atlasArrival = "clearing";
-      await layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 480, easing: "ease-in-out", fill: "forwards" }).finished;
-      cancel();
-    })().catch(cancel);
+      skip.style.visibility = "hidden";
+      return animate(layer, [{ opacity: 1 }, { opacity: 0 }],
+        { duration: 400, easing: "ease-in-out", fill: "forwards" }).finished.then(cancel);
+    }).catch(cancel);
+  }
+
+  function adjust(next: BookRectangle) {
+    if (!openComplete || !layer.isConnected || fading) return;
+    // Capture the current pose before replacing the animation so realignment never snaps.
+    const from = getComputedStyle(book).transform;
+    movement.cancel();
+    movement = animate(book, [{ transform: from }, { transform: spreadPose(next) }],
+      { duration: 220, easing: EASE, fill: "forwards" });
+  }
+
+  async function turnPages() {
+    await movement.finished;
+    if (!layer.isConnected || !atlas) return;
+    phase("settled");
+    // Keep the same screen position when the gentle hover gives way to the hinge.
+    const drift = getComputedStyle(book).translate;
+    waiting.cancel();
+    book.style.translate = drift === "none" ? "0 0" : drift;
+    animate(book, [{ translate: book.style.translate }, { translate: "0 0" }],
+      { duration: 340, easing: EASE, fill: "forwards" });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (!layer.isConnected) return;
+    phase("opening");
+    const start = destination;
+    const { left, top, width, height } = atlas.getBoundingClientRect();
+    const frame = bookArrivalFrame(width, height);
+    const goal = start ?? { ...frame, left: left + frame.left, top: top + frame.top };
+    movement = animate(book, [{ transform: hoverPose }, { transform: spreadPose(goal) }],
+      { duration: OPEN_MS, easing: EASE, fill: "forwards" });
+    animate(volume, [
+      { transform: "perspective(1100px) rotateX(0deg) rotateY(-9deg)" },
+      { offset: .48, transform: "perspective(1700px) rotateX(48deg) rotateY(-4deg)" },
+      { transform: `perspective(30000px) rotateX(${OPEN_ANGLE}deg) rotateY(0deg)` },
+    ], { duration: OPEN_MS, easing: EASE, fill: "forwards" });
+    animate(cover, [{ transform: "translateZ(9px) rotateY(0deg)" },
+      { transform: "translateZ(2px) rotateY(-180deg)" }],
+    { duration: OPEN_MS, easing: "cubic-bezier(.44, .06, .28, 1)", fill: "forwards" });
+    animate(leaf, [
+      { transform: "translateZ(6px) rotateY(0deg)", opacity: 0 },
+      { offset: .25, transform: "translateZ(6px) rotateY(-24deg)", opacity: .75 },
+      { offset: .54, transform: "translateZ(5px) rotateY(-90deg)", opacity: .16 },
+      { offset: .74, transform: "translateZ(4px) rotateY(-138deg)", opacity: .84 },
+      { transform: "translateZ(4px) rotateY(-180deg)", opacity: 0 },
+    ], { duration: OPEN_MS, easing: "ease-in-out", fill: "forwards" });
+    animate(ridges, [
+      { opacity: 0, transform: "translate3d(0, 16%, 0)" },
+      { opacity: .78, transform: "translate3d(0, 0, 0)" },
+    ], { delay: 420, duration: 1280, easing: EASE, fill: "both" });
+    await movement.finished;
+    if (!layer.isConnected) return;
+    openComplete = true;
+    phase("open");
+    if (destination && destination !== start) adjust(destination);
+    resolveOpened();
   }
 
   const handoff: BookHandoff = {
     covered,
-    opened,
-    enterAtlas(surface) {
-      if (started || !layer.isConnected) return;
-      const bounds = surface.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) { cancel(); return; }
-      surface.append(layer);
-      layer.dataset.inAtlas = "";
-      layer.dataset.atlasArrival = "clouds";
-      skip.remove();
+    hasOpened: () => openComplete,
+    enterAtlas(surface, skipIntro) {
+      if (atlas || !layer.isConnected) return;
+      atlas = surface;
+      skipAction = skipIntro;
       window.clearTimeout(timeout);
-      timeout = window.setTimeout(cancel, 25_000);
-
-      const { left, top, width, height } = bounds;
-      const arrival = bookArrivalFrame(width, height);
-      const target = frameRect({ ...arrival, left: arrival.left + left, top: arrival.top + top }, spread);
-      destinationFrame = target;
-      const coverHeight = Math.min(height * .57, width * .7, 525);
-      const coverWidth = coverHeight * 276 / 376;
-      const coverX = left + (width - coverWidth) / 2;
-      const hoverTop = top + height * .72 - coverHeight;
-      const below = frameRect({ left: coverX - .045 * width, top: top + height * 1.06, width: coverWidth, height: coverHeight }, cover);
-      const climbing = frameRect({ left: coverX - .013 * width, top: hoverTop + height * .23,
-        width: coverWidth, height: coverHeight }, cover);
-      const hover = frameRect({ left: coverX, top: hoverTop, width: coverWidth, height: coverHeight }, cover);
-      place(target);
-      book.style.visibility = "visible";
-      started = performance.now();
-
-      const start = transformBetween(below, target);
-      const poised = transformBetween(hover, target);
-      const phases = [
-        { offset: 0, transform: start },
-        { offset: RISE_START / FLIGHT_MS, transform: start, easing: "cubic-bezier(.38,.16,.58,.85)" },
-        { offset: 1090 / FLIGHT_MS, transform: `${transformBetween(climbing, target)} rotate(-2deg)`,
-          easing: "cubic-bezier(.20,.63,.38,1)" },
-        { offset: SETTLE_MS / FLIGHT_MS, transform: poised },
-        { offset: OPEN_START / FLIGHT_MS, transform: poised, easing: EASE },
-        { offset: 1, transform: book.style.transform },
-      ];
-      movement = book.animate(phases, { duration: FLIGHT_MS });
-      motion = sheet.animate(film, { delay: OPEN_START, duration: FLIGHT_MS - OPEN_START, fill: "both" });
-      const blend = { delay: OPEN_START, duration: 150, fill: "both" } as const;
-      coverBlend = [leather.animate([{ opacity: 1 }, { opacity: 0 }], blend),
-        sheet.animate([{ opacity: 0 }, { opacity: 1 }], blend)];
-      mistDrift = mist.animate([
-        { transform: "translate3d(-5%,0,0)", opacity: .85 },
-        { offset: .48, transform: "translate3d(5%,7%,0)", opacity: .76 },
-        { transform: "translate3d(14%,17%,0)", opacity: .35 },
-      ], { duration: FLIGHT_MS, easing: "ease-in-out", fill: "both" });
-      // Reveal the ridges behind the settled book while the live terrain warms up.
-      ridgeRise = ridges.animate([
-        { opacity: 0, transform: "translate3d(0,27%,0)" },
-        { offset: .35, opacity: .38 },
-        { opacity: .77, transform: "translate3d(0,0,0)" },
-      ], { delay: OPEN_START + 110, duration: 1400, easing: EASE, fill: "both" });
-      function cue(phase: string, at: number) {
-        cues.push(window.setTimeout(() => {
-          book.dataset.bookHandoff = phase;
-          layer.dataset.atlasArrival = phase;
-        }, at));
-      }
-      cue("rising", RISE_START);
-      cue("settled", SETTLE_MS);
-      cue("opening", OPEN_START);
-      void motion.finished.then(() => {
-        book.dataset.bookHandoff = "open";
-        layer.dataset.atlasArrival = "open";
-        resolveOpened();
-      }, resolveOpened);
+      timeout = window.setTimeout(() => {
+        skipIntro();
+        cancel();
+      }, 12_000);
+      void turnPages().catch(cancel);
     },
-    align(destination) {
-      if (!book.isConnected || !destinationFrame || destination.width <= 0 || destination.height <= 0) return;
-      const frame = frameRect(destination, spread);
-      if (Math.max(Math.abs(frame.width - destinationFrame.width), Math.abs(frame.height - destinationFrame.height),
-        Math.abs(frame.left - destinationFrame.left), Math.abs(frame.top - destinationFrame.top)) < 3) return;
-      const before = book.getBoundingClientRect();
-      movement?.cancel();
-      destinationFrame = frame;
-      place(frame);
-      movement = book.animate([{ transform: transformBetween(before, frame) }, { transform: book.style.transform }],
-        { duration: Math.max(180, FLIGHT_MS - (performance.now() - started)), easing: EASE });
+    align(next) {
+      if (!layer.isConnected || next.width <= 0 || next.height <= 0) return;
+      if (destination && Math.abs(destination.width - next.width) + Math.abs(destination.height - next.height) +
+        Math.abs(destination.left - next.left) + Math.abs(destination.top - next.top) < 3) return;
+      destination = next;
+      adjust(next);
     },
-    open(destination, ready, atlasProfile) {
-      if (!book.isConnected || fading || profile !== atlasProfile || !destination.width || !destination.height) return;
-      openingReserved = true;
+    open(next, ready) {
+      if (!layer.isConnected || fading || next.width <= 0 || next.height <= 0) return;
+      reserved = true;
+      handoff.align(next);
       return (async () => {
-        if (!await ready || !book.isConnected) { cancel(); return; }
-        handoff.align(destination);
-        await settle();
+        if (!await ready || !layer.isConnected) { cancel(); return; }
+        await waitForOpening();
       })().catch(cancel);
     },
-    reveal,
+    reveal() {
+      fadeRequested = true;
+      fade();
+    },
     finishOpening() {
-      openingReserved = false;
-      reveal();
+      reserved = false;
+      fadeRequested = true;
+      fade();
     },
     cancel,
   };

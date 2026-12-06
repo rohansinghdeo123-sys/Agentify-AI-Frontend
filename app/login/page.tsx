@@ -305,6 +305,18 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) return;
+    const prefetch = () => router.prefetch("/dashboard");
+    if (window.requestIdleCallback) {
+      const idle = window.requestIdleCallback(prefetch, { timeout: 2000 });
+      return () => window.cancelIdleCallback(idle);
+    }
+    const timer = window.setTimeout(prefetch, 450);
+    return () => window.clearTimeout(timer);
+  }, [router]);
+
+  useEffect(() => {
     if (!signedInUserId) return;
     prepareJourneyAfterSignIn(signedInUserId);
     const book = bookRef.current;
@@ -324,8 +336,7 @@ export default function LoginPage() {
       return;
     }
 
-    // Start navigation as soon as the clouds cover the sign-in screen.
-    router.prefetch("/dashboard");
+    // Give the lift its first visible frames, then navigate underneath it.
     let active = true;
     let navigating = false;
     void transition.covered.then(() => {

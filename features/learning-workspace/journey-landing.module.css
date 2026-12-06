@@ -85,7 +85,7 @@
   pointer-events: none;
 }
 
-.page:has(> [data-atlas-arrival]) .loading { visibility: hidden; }
+:global(body:has(> [data-atlas-arrival])) :is(.loading, .controls) { visibility: hidden; }
 
 .page[data-atlas="loading"] .map { visibility: hidden; }
 

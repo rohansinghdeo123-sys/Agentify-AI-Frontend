@@ -4,7 +4,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { BokehShader } from "three/addons/shaders/BokehShader.js";
-import { DESTINATIONS, VIEW, overviewCamera, type Destination, type Point } from "./layout";
+import { DESTINATIONS, ROUTE, VIEW, overviewCamera, type Destination, type Point } from "./layout";
 import { palette } from "./primitives";
 import { book } from "./book";
 import { pathway } from "./path";
@@ -332,6 +332,10 @@ export function createAtlas(
     world.visible = rise > 0;
     world.scale.set(1, profileRise, 1);
     world.position.y = -3.2 * (1 - rise);
+    // Keep the foot of the causeway at the book as its far end rises with the islands.
+    const roadLift = bookAlreadyOpen ? -world.position.y / profileRise : 0;
+    road.group.position.y = roadLift;
+    road.group.scale.y = 1 - roadLift / ROUTE[ROUTE.length - 1][1];
     havens.forEach(({ group }, index) => {
       const settle = T.MathUtils.smootherstep(rise, index * .07, .86 + index * .04);
       group.position.y = DESTINATIONS[index].site[1] - .42 * (1 - settle);
@@ -445,6 +449,9 @@ export function createAtlas(
       return;
     }
     if (markerFrames || (introElapsed === null && (moving || labelsDirty))) projectLabels(markerFrames);
+    // The compositor owns the flight. The hidden canvas needs no animation loop
+    // while it waits for the first visible book frame.
+    if (openingOffCanvas) return;
     if (introElapsed !== null || flight || orbiting || now < ambienceUntil) {
       invalidate();
     } else if (atmospheric && !queued) {
@@ -652,7 +659,7 @@ export function createAtlas(
 
   function applyEntryFraming(progress: number) {
     if (!entryFraming) return;
-    const settle = T.MathUtils.smootherstep(progress, .10, .64);
+    const settle = T.MathUtils.smootherstep(progress, .06, .56);
     if (settle === 1) {
       clearEntryFraming();
       return;
@@ -696,10 +703,11 @@ export function createAtlas(
     spine.group.position.y = bookHeight;
     spine.unfold(1, 1);
     frameEntryBook();
-    const opening = handoff.open(bookBounds(), ready, portrait ? "portrait" : "wide");
+    const opening = handoff.open(bookBounds(), ready);
     if (!opening) {
       clearEntryFraming();
       introTarget.x = originalTargetX;
+      bookAlreadyOpen = handoff.hasOpened();
       applyIntro(0);
       handoff.cancel();
       return;

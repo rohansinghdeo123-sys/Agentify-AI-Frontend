@@ -90,13 +90,21 @@ export default function LearningJourney({
     let returning = readJourneyReturn(returnKey);
     let introStarted = false;
     let presented = false;
+    let skipped = false;
     let daylight = root.dataset.theme === "light";
     let lighting: Animation | undefined;
     const entryBook = getBookHandoff();
-    if (entryBook && surface.current?.parentElement) entryBook.enterAtlas(surface.current.parentElement);
     const reflectionLoad = new AbortController();
     function rememberIntro() {
       markJourneyIntroPlayed(introKey);
+    }
+    if (entryBook && surface.current?.parentElement) {
+      entryBook.enterAtlas(surface.current.parentElement, () => {
+        skipped = true;
+        rememberIntro();
+        atlas.current?.finishIntro();
+        if (!presented) setAtlasPhase("fallback");
+      });
     }
     function restoreFocus() {
       const saved = returning;
@@ -145,7 +153,7 @@ export default function LearningJourney({
     });
     async function loadAtlas() {
       const [{ createAtlas }, packedReflections] = await Promise.all([
-        import("@/features/atlas/scene/createAtlas"), reflect, entryBook?.opened,
+        import("@/features/atlas/scene/createAtlas"), reflect,
       ]);
       if (cancelled || !surface.current) return;
       const runtime = createAtlas(surface.current, markers.current, (available) => {
@@ -154,7 +162,7 @@ export default function LearningJourney({
         if (!available) setPlaying(false);
         restoreFocus();
       }, {
-        entryBook,
+        entryBook: skipped ? undefined : entryBook,
         packedReflections,
         onIntroChange(playing) {
           if (cancelled) return;
@@ -178,7 +186,7 @@ export default function LearningJourney({
         runtime.focus(selected.current);
       } else if (returning) {
         if (returning.view) runtime.restoreOverview(returning.view);
-      } else if (!reduce) {
+      } else if (!reduce && !skipped) {
         let played = false;
         try {
           played = !!sessionStorage.getItem(introKey);
