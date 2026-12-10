@@ -55,7 +55,9 @@ export default function ThemedNotePoints({ text, blocks, askHref, onOpenAsk }: P
       <div className={styles.teachingText}>
         {label ? <span className={styles.exampleLabel}>{label}</span> : null}
         {block.derivation ? <span className={styles.provenance}>
-          {block.derivation === "ai_explanation" ? "AI explanation based on NCERT" : "NCERT-based teaching notes"}
+          {block.derivation === "ai_explanation" ? "AI explanation based on NCERT"
+            : block.derivation === "reviewed_worked_practice" ? "Practice based on NCERT"
+            : "NCERT-based teaching notes"}
         </span> : <NotesSourceBadge type={block.source_type} />}
         {block.table ? <ComparisonTable table={block.table} />
           : block.worked_steps?.length && !preview ? <WorkedSteps steps={block.worked_steps} />

@@ -676,7 +676,7 @@ export interface NoteTeachingBlock {
   level?: string;
   source_type?: NotesSourceType;
   source_refs?: NoteSourceReference[];
-  derivation?: "reviewed_teacher_explanation" | "ai_explanation";
+  derivation?: "reviewed_teacher_explanation" | "reviewed_worked_practice" | "ai_explanation";
   worked_steps?: string[];
   table?: { headers: string[]; rows: string[][] };
   interrupt_type?: string;

@@ -268,12 +268,16 @@ test("notes can contain more than ten pages and save their last actual page",asy
 
 test("advanced worked previews reveal complete solutions and Markdown keeps scientific notation",async({page})=>{
   await installWorkspaceMocks(page);
-  const calculation = {...lesson,pages:[{...pages[0],text:"A source-backed worked example",blocks:[
-    {kind:"worked_example",source_type:"NCERT",presentation:"source_preview",text:"Given m = 60 g and V = 20 cm^3, find density.",
+  const calculation = {...lesson,pages:[{...pages[0],text:"A source-backed worked example",
+    recap:{heading:"Before the exam",points:["Keep the volume units consistent before dividing."]},
+    blocks:[{kind:"worked_example",source_type:"NCERT",derivation:"reviewed_worked_practice",
+      presentation:"source_preview",text:"Given m = 60 g and V = 20 cm^3, find density.",
       expanded_text:"Given m = 60 g and V = 20 cm^3, find density. Use density = mass / volume. Substitute: 60 / 20 = 3 g cm^(-3). Water is H2O; the amount formula is $n = m/M$."},
   ]}],saved_page_id:pages[0].id};
   await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`,route=>route.fulfill({headers,json:calculation}));
   await page.goto(url);
+  await expect(page.getByText("Practice based on NCERT",{exact:true})).toBeVisible();
+  await expect(page.getByRole("region",{name:"Before the exam"})).toContainText("Keep the volume units consistent before dividing.");
   await expect(page.getByText(/Substitute: 60 \/ 20/)).not.toBeVisible();
   await page.getByText("Reveal full worked solution",{exact:true}).click();
   await expect(page.getByText(/Substitute: 60 \/ 20/)).toBeVisible();
