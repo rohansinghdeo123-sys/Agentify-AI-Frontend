@@ -2,7 +2,7 @@
 import { LegacyNotesContent } from "./LegacyNotes";
 import { useAuth } from "@/context/AuthContext";
 import { getChapterNotes, getStudyLabContext, recordStudyRouteHeartbeat, StudyApiError, type ChapterNotes, type NotePage } from "@/features/study/api";
-import ThemedNotePoints from "@/components/study/ThemedNotePoints";
+import NoteLessonPage from "@/components/study/NoteLessonPage";
 import DailyNotes, { useDailyNotesActivity } from "@/components/study/DailyNotes";
 import noteStyles from "@/components/study/topic-notes.module.css";
 import { LoadingState } from "@/components/ui/Polished";
@@ -10,8 +10,8 @@ import SelectionAccent from "@/components/ui/SelectionAccent";
 import { createConversationId } from "@/features/study/conversationUtils";
 import { studyNotesHref, studySessionHref } from "@/features/study/routes";
 import type { StudyScope } from "@/features/study/types";
-import { NoteLearningText, notesSourceLabel, NotesSourceBadge, PatternInterrupt } from "@/components/study/NoteLearningBlocks";
-import { notesCompletedPageIds, notesPageIndex } from "@/features/study/notesReaderState";
+import { NoteLearningText } from "@/components/study/NoteLearningBlocks";
+import { notesCompletedPageIds, notesPageIndex, restoreNotesReturnPosition, saveNotesReturnPosition } from "@/features/study/notesReaderState";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
@@ -187,30 +187,9 @@ function TopicNotesReader() {
     if (!main) return;
     main.scrollLeft = 0;
     main.scrollTop = 0;
-    if (!savedScrollKey || !article.current) return;
-    try {
-      const entry = sessionStorage.getItem(savedScrollKey);
-      if (!entry) return;
-      const position = JSON.parse(entry);
-      sessionStorage.removeItem(savedScrollKey);
-      article.current.querySelectorAll("details").forEach((details, index) => {
-        details.open = Array.isArray(position.open) && position.open.includes(index);
-      });
-      if (Number.isFinite(position.top)) main.scrollTop = position.top;
-      if (Number.isFinite(position.windowTop)) window.scrollTo(0, position.windowTop);
-    } catch { /* Storage is optional. The page bookmark still restores. */ }
-  }, [loading, savedScrollKey, showFull]);
-  const rememberAskPosition = () => {
-    if (!savedScrollKey) return;
-    try {
-      const details = Array.from(article.current?.querySelectorAll("details") || []);
-      sessionStorage.setItem(savedScrollKey, JSON.stringify({
-        top: document.getElementById("main-content")?.scrollTop || 0,
-        windowTop: window.scrollY,
-        open: details.flatMap((item, index) => item.open ? [index] : []),
-      }));
-    } catch { /* Storage is optional. */ }
-  };
+    if (showFull || !notes?.daily) restoreNotesReturnPosition(savedScrollKey, article.current);
+  }, [loading, savedScrollKey, showFull, notes?.daily]);
+  const rememberAskPosition = () => saveNotesReturnPosition(savedScrollKey, article.current);
   const daily = notes?.daily;
   const portion = notes?.session_portion;
   const tracksCompletedPages = notes?.completed_page_ids !== undefined;
@@ -276,9 +255,17 @@ function TopicNotesReader() {
       setError("");
     } catch {setError("Reading position could not sync. This page remains in the address bar; retry before leaving.");}
   };
+  const lastFullPage = useRef<number>(null);
+  const openToday = () => {
+    lastFullPage.current = page;
+    const query = readingQuery();
+    for (const key of ["page", "pageId", "notesVersion"]) query.delete(key);
+    window.history.replaceState(null, "", `?${query}`);
+    setShowFull(false);
+  };
   const openFull = (pageId?: string | null, skillId?: string) => {
-    if (pageId || skillId) {
-      let target = pages.findIndex(p => p.id === pageId);
+    if (pageId || skillId || lastFullPage.current !== null) {
+      let target = pageId || skillId ? pages.findIndex(p => p.id === pageId) : lastFullPage.current ?? -1;
       if (target < 0 && skillId) target = pages.findIndex(p => p.source_section_ids?.includes(skillId));
       if (target >= 0) {
         const query = readingQuery();
@@ -312,7 +299,17 @@ function TopicNotesReader() {
     catch {setError("Reading progress still could not sync. Keep this page open and retry.");}
   };
   const studyScope: StudyScope = {source:"syllabus",catalogSource:notes?.catalog_source || "published",classLevel:notes?.chapter.class_level,subject:notes?.chapter.subject || "",chapterId:chapterSlug,chapterLabel:notes?.chapter.name || chapterSlug,topicId:notes?.topic_id || topic || current?.id || "",topicLabel:notes?.topic_title || current?.title || ""};
-  const askHref = current ? `${studySessionHref(createConversationId(),studyScope,{fresh:true})}&entry=ask_ai&notesPage=${page}&notesPageId=${encodeURIComponent(current.id)}&notesVersion=${encodeURIComponent(notes?.content_version || "")}&notesTopic=${encodeURIComponent(notes?.topic_id || topic || current.id)}&notesPlanned=${requestScope.current.planned ? "1" : "0"}` : "#";
+  const askPageHref = (reference: NotePage, version: string, index: number, skill?: string) => {
+    const query = new URLSearchParams({entry:"ask_ai", notesPage:String(index), notesPageId:reference.id,
+      notesVersion:version, notesTopic:notes?.topic_id || topic || reference.id,
+      notesPlanned:requestScope.current.planned ? "1" : "0"});
+    if (skill) {
+      query.set("notesDailySkill", skill);
+      if (topic) query.set("notesReturnTopic", topic);
+    }
+    return `${studySessionHref(createConversationId(),studyScope,{fresh:true})}&${query}`;
+  };
+  const askHref = current ? askPageHref(current, notes?.content_version || "", page) : "#";
   const continueHref = notes?.topic_id===notes?.active_unit_id && notes?.can_save_position!==false
     ? "/dashboard/study?planned=1&fromNotes=1"
     : `${studySessionHref(createConversationId(),studyScope,{fresh:true})}&entry=learn`;
@@ -355,12 +352,18 @@ function TopicNotesReader() {
       Number.isFinite(deadline) ? <NotesSessionTimer key={deadline} deadline={deadline} onExpire={setExpiredDeadline} /> : null}
     {daily && <nav aria-label="Notes views" className={`${noteStyles.navigation} ${noteStyles.viewTabs}`}>
       <SelectionAccent active={showFull ? "full" : "today"} selector='button[aria-pressed="true"]' className="journey-tab-crest" />
-      <button type="button" aria-pressed={!showFull} onClick={()=>setShowFull(false)}>Today’s notes</button>
+      <button type="button" aria-pressed={!showFull} onClick={openToday}>Today’s notes</button>
       <button type="button" aria-pressed={showFull} onClick={()=>openFull()}>Full notes</button>
     </nav>}
     {daily && <section aria-label="Today’s notes" hidden={showFull} className={noteStyles.dailyNotes}>
+      {daily.tasks.some(task => task.pages?.length) ? <p className={noteStyles.sessionScope}>
+        {Math.ceil(daily.budget_minutes)} min allocated to this lesson. Today’s teaching level follows your learning checks.
+      </p> : null}
       {daily.tasks.map(task => <DailyNotes key={`${daily.id}:${task.skill_id}`} planId={daily.id}
-        task={task} timedOut={timeUp || Boolean(finishOutcome)} usedFullNotes={usedFull} onOpenSource={()=>openFull(task.page_id,task.skill_id)} />)}
+        task={task} timedOut={timeUp || Boolean(finishOutcome)} usedFullNotes={usedFull}
+        returnPageId={params.get("todaySkill") === task.skill_id ? params.get("todayPage") : null}
+        askHref={(reference, version) => askPageHref(reference, version, (reference.page_number ?? 1) - 1, task.skill_id)}
+        onOpenSource={()=>openFull(task.page_id,task.skill_id)} />)}
       {!timeUp && !finishOutcome ? <Link className={noteStyles.continue} href={continueHref}>Continue to learning and quick check</Link> : null}
     </section>}
     {(!notes?.daily || showFull) && (current ? <>
@@ -378,16 +381,8 @@ function TopicNotesReader() {
           : `is pages ${portion.start_page + 1}–${portion.end_page + 1}`}. You can resume at your saved page in your next session.
       </p> : null}
       <article ref={article} key={current.id} className={`${noteStyles.card} journey-reveal`} data-tone={page % 3}>
-        <div className={noteStyles.sourceBadges}>{[...new Set([...(current.source_types || []),...(current.provenance || current.source_refs || []).flatMap(reference=>reference.source_type ? [reference.source_type] : [])])].map(type=><NotesSourceBadge key={type} type={type} />)}</div>
-        <h2>{current.title}</h2>{current.source_pages?.length ? <p>{notesSourceLabel(current.source_type) || current.source || "Source"} reference · PDF {current.source_pages.length === 1 ? "page" : "pages"} {current.source_pages.join(", ")}</p> : null}
-        <ThemedNotePoints text={current.text} blocks={current.blocks} onOpenAsk={rememberAskPosition}
+        <NoteLessonPage page={current} onOpenAsk={rememberAskPosition}
           askHref={notes?.content_version ? id => `${askHref}&notesBlock=${encodeURIComponent(id)}` : undefined} />
-        {current.interrupts?.map((interrupt,i)=><PatternInterrupt key={`${current.id}-${i}`} interrupt={interrupt} />)}
-        {current.recap ? <section className={noteStyles.recap} aria-label={current.recap.heading}><h3>{current.recap.heading}</h3>
-          <ul>{current.recap.points.map(point => <li key={point}><NoteLearningText text={point} /></li>)}</ul>
-        </section> : null}
-        {current.questions?.length ? <section className={noteStyles.review} aria-label="Check your understanding"><h3>Check your understanding</h3><ol>{current.questions.map((q,i)=><li key={i}><NoteLearningText text={q.question} /><details><summary>Check the reasoning</summary><NoteLearningText text={q.answer} /></details></li>)}</ol></section> : null}
-        {current.transition ? <div className={noteStyles.transition}><NoteLearningText text={current.transition} /></div> : null}
       </article>
       {tracksCompletedPages ? <button type="button" className={noteStyles.markRead} disabled={finishing || completedPages.includes(current.id)} onClick={()=>void markPageRead()}>{completedPages.includes(current.id) ? "Page marked read" : "Mark page read"}</button> : null}
       <p>Reading progress records your position. Demonstrate mastery with a quick check.</p>

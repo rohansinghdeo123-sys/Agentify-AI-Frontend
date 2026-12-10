@@ -1,20 +1,24 @@
 "use client";
 
+import Link from "next/link";
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError } from "@/lib/apiClient";
 import { PLANNING_PROFICIENCY_OPTIONS } from "@/features/planning/contracts";
-import { saveDailyNotesEvent, type DailyNotesFeedback, type DailyNotesTask } from "@/features/study/api";
+import { saveDailyNotesEvent, type DailyNotesFeedback, type DailyNotesTask, type NotePage } from "@/features/study/api";
 import { NoteLearningText, NotesSourceBadge } from "./NoteLearningBlocks";
 import ThemedNotePoints from "./ThemedNotePoints";
+import NoteLessonPage, { LessonRecap } from "./NoteLessonPage";
+import { createConversationId } from "@/features/study/conversationUtils";
+import { restoreNotesReturnPosition, saveNotesReturnPosition } from "@/features/study/notesReaderState";
 import styles from "./topic-notes.module.css";
 
 const DailyTeachingPoints = memo(ThemedNotePoints);
 
 const teaching = {
   foundation: {label: "Build the foundation", detail: "Start with the idea and follow the reasoning before trying the check."},
-  apply: {label: "Apply what you know", detail: "Use the method in a new example. Open the notes for a step-by-step refresher."},
-  retrieve: {label: "Recall from memory", detail: "Try the question first. Then revisit the source if you need a refresher."},
+  apply: {label: "Apply what you know", detail: "Connect the rule to the example, then use the method without looking at the solution."},
+  retrieve: {label: "Recall from memory", detail: "Try the question from memory first. Use the source notes afterward to check the details."},
   repair: {label: "Work through a sticking point", detail: "Revisit the key idea from your last check and try it again with the reasoning in view."},
 };
 
@@ -46,27 +50,63 @@ export function useDailyNotesActivity(planId: string | undefined, active: boolea
   }, [planId, active, getAuthHeaders]);
 }
 
-export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpenSource}: {
+export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpenSource, returnPageId, askHref}: {
   planId: string;
   task: DailyNotesTask;
   timedOut: boolean;
   usedFullNotes: boolean;
   onOpenSource: () => void;
+  returnPageId: string | null;
+  askHref: (page: NotePage, version: string) => string;
 }) {
-  const {getAuthHeaders} = useAuth();
+  const {getAuthHeaders, userId} = useAuth();
   const [answer, setAnswer] = useState("");
   const [feedback, setFeedback] = useState<DailyNotesFeedback | null>(task.feedback);
   const [read, setRead] = useState(task.read);
-  const [support, setSupport] = useState(task.approach === "foundation");
+  const guidedFirst = task.approach !== "retrieve";
+  const [support, setSupport] = useState(guidedFirst || Boolean(returnPageId));
   const [practiceStarted, setPracticeStarted] = useState(Boolean(task.feedback));
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
-  const label = PLANNING_PROFICIENCY_OPTIONS.find(mode => mode.value === task.mode)?.label;
+  const mode = task.teaching_mode || task.mode;
+  const label = mode === "new_to_it" ? "Learning for the First Time"
+    : PLANNING_PROFICIENCY_OPTIONS.find(option => option.value === mode)?.label;
+  const pages = task.pages || [];
+  const [pageIndex, setPageIndex] = useState(() => Math.max(0, pages.findIndex(page => page.id === (returnPageId || task.saved_page_id))));
+  const [completed, setCompleted] = useState(task.completed_page_ids || []);
+  const [progressError, setProgressError] = useState("");
+  const navigation = useRef({id:"",sequence:0});
+  const pageArticle = useRef<HTMLDivElement>(null);
+  const current = pages[pageIndex];
+  const returnKey = current && userId ? `agentify-notes-return:today:${userId}:${current.id}` : "";
+  useEffect(() => {
+    if (!support && !feedback) return;
+    const frame = window.requestAnimationFrame(() => restoreNotesReturnPosition(returnKey, pageArticle.current));
+    return () => window.cancelAnimationFrame(frame);
+  }, [feedback, returnKey, support]);
+
+  const storePosition = async (next: number, finished: string[], focus: boolean) => {
+    setPageIndex(next);
+    setCompleted(finished);
+    if (focus) window.requestAnimationFrame(() => pageArticle.current?.focus());
+    navigation.current.id ||= createConversationId();
+    const sequence = ++navigation.current.sequence;
+    try {
+      const headers = await getAuthHeaders();
+      await saveDailyNotesEvent({headers}, planId, {kind:"position", skill_id:task.skill_id,
+        page_id:pages[next].id, completed_page_ids:finished, navigation_id:navigation.current.id, sequence});
+      if (sequence === navigation.current.sequence) setProgressError("");
+    } catch {
+      if (sequence === navigation.current.sequence) setProgressError("Your reading position could not sync.");
+    }
+  };
+  const finishPage = () => current ? Array.from(new Set([...completed, current.id])) : completed;
   const lesson = teaching[task.approach];
   const item = task.check;
   const coreLesson = task.approach === "foundation" && item?.kind === "core";
-  const assisted = coreLesson ? support : task.approach !== "foundation" && (support || usedFullNotes);
+  const guidedCheck = coreLesson || (guidedFirst && pages.length > 0 && item && item.kind !== "self_check");
+  const assisted = support || usedFullNotes;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -96,16 +136,41 @@ export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpe
   };
 
   const guided = support || Boolean(feedback);
-  const notes = task.blocks.length ? <DailyTeachingPoints text="" blocks={task.blocks} /> : null;
+  const pageAsk = current && task.content_version ? askHref(current, task.content_version) : undefined;
+  const remember = () => saveNotesReturnPosition(returnKey, pageArticle.current);
+  const notes = current ? <>
+    <nav className={styles.navigation} aria-label={`Reading pages for ${task.title}`}>
+      <button type="button" disabled={pageIndex === 0} onClick={() => void storePosition(pageIndex - 1, completed, true)}>Previous</button>
+      <span>Page {pageIndex + 1} of {pages.length}</span>
+      <button type="button" disabled={pageIndex >= pages.length - 1 || timedOut}
+        onClick={() => void storePosition(pageIndex + 1, finishPage(), true)}>Next</button>
+      {pageAsk ? <Link href={pageAsk} prefetch={false} onClick={remember}>Ask AI about this page</Link> : null}
+    </nav>
+    <progress className="journey-progress" aria-label={`Reading progress for ${task.title}`} value={completed.length} max={pages.length} />
+    <div className={styles.dailyPage} ref={pageArticle} key={current.id} tabIndex={-1}>
+      <NoteLessonPage page={current} onOpenAsk={remember} checkQuestion={item?.question}
+        askHref={pageAsk ? id => `${pageAsk}&notesBlock=${encodeURIComponent(id)}` : undefined} />
+      {pageIndex === pages.length - 1 && task.recap ? <LessonRecap recap={task.recap} /> : null}
+    </div>
+    <button type="button" className={styles.markRead} disabled={completed.includes(current.id) || timedOut}
+      onClick={() => void storePosition(pageIndex, finishPage(), false)}>
+      {completed.includes(current.id) ? "Page marked read" : "Mark page read"}
+    </button>
+    {progressError ? <p role="alert">{progressError} <button type="button" className={styles.markRead}
+      onClick={() => void storePosition(pageIndex, completed, false)}>Retry saving progress</button></p> : null}
+  </> : task.blocks.length ? <DailyTeachingPoints text="" blocks={task.blocks} /> : null;
+  const showLesson = guided || (guidedFirst && !practiceStarted);
   const actionLabel = !item ? "Mark this focus reviewed" : item.kind === "self_check" ? "Reveal the reasoning" : "Check my answer";
 
   return <article className={styles.card} data-tone={task.recall_only ? 2 : 0}>
     <div className={styles.eyebrow}><span>{task.recall_only ? "Scheduled recall" : lesson.label}</span><span className={styles.badge}>{label}</span></div>
-    <NotesSourceBadge type="NCERT" />
+    {!current ? <NotesSourceBadge type="NCERT" /> : null}
     <h2>{task.title}</h2>
     <p>{task.recall_only ? "Make a quick attempt from memory, then check your reasoning." : lesson.detail}</p>
-    {task.approach === "foundation" && (!coreLesson || !practiceStarted || guided) && notes}
-    {coreLesson && !practiceStarted ? <button type="button" className={styles.markRead} disabled={timedOut} onClick={() => {
+    {task.needs_more_time ? <p className={styles.sessionScope}>This concept may take longer than the time available. You can pick up from your saved page.</p> : null}
+    {task.more_pages && !task.needs_more_time ? <p className={styles.sessionScope}>This session covers part of the topic. The other pages are in Full Notes.</p> : null}
+    {guidedFirst && showLesson && notes}
+    {guidedCheck && !practiceStarted ? <button type="button" className={styles.markRead} disabled={timedOut} onClick={() => {
       setSupport(false);
       setPracticeStarted(true);
     }}>Put the notes away and try</button> : <form onSubmit={save} className={styles.dailyCheck}>
@@ -129,8 +194,8 @@ export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpe
       {read && <p role="status">Review saved.</p>}
       {error && <p role="alert">{error}</p>}
     </form>}
-    {task.approach !== "foundation" && guided && notes}
-    {notes && !guided && (task.approach !== "foundation" || practiceStarted) &&
+    {!guidedFirst && showLesson && notes}
+    {notes && !showLesson &&
       <button type="button" className={styles.markRead} onClick={() => setSupport(true)}>Show source notes</button>}
     <button type="button" className={styles.markRead} onClick={onOpenSource}>Open source in full notes</button>
   </article>;

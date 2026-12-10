@@ -697,6 +697,8 @@ export interface NotePage {
   provenance?: NoteSourceReference[];
   interrupts?: NoteInterrupt[];
   transition?: string; source_section_ids?: string[];
+  objective?: string;
+  flow?: {label: string; steps: string[]};
   questions?: Array<{question: string; answer: string}>;
   recap?: { heading: string; points: string[] };
 }
@@ -710,6 +712,14 @@ export interface DailyNotesTask {
   approach: "foundation" | "apply" | "retrieve" | "repair";
   recall_only: boolean;
   page_id: string | null;
+  teaching_mode?: DailyNotesTask["mode"];
+  pages?: NotePage[];
+  content_version?: string | null;
+  saved_page_id?: string | null;
+  completed_page_ids?: string[];
+  recap?: NotePage["recap"] | null;
+  more_pages?: boolean;
+  needs_more_time?: boolean;
   blocks: NoteTeachingBlock[];
   read: boolean;
   check: {id: string; kind: "core" | "application" | "recall" | "self_check"; question: string} | null;
@@ -726,6 +736,7 @@ export interface DailyNotesPlan {
 type DailyNotesEvent =
   | {kind: "time"; seconds: number}
   | {kind: "read"; skill_id: string}
+  | {kind: "position"; skill_id: string; page_id: string; completed_page_ids: string[]; navigation_id: string; sequence: number}
   | {kind: "check"; skill_id: string; item_id: string; answer?: string; assisted: boolean};
 
 export async function saveDailyNotesEvent(context: StudyApiContext, planId: string, event: DailyNotesEvent) {
@@ -782,7 +793,7 @@ export async function getChapterNotes(
   chapterSlug: string,
   topicId?: string,
   signal?: AbortSignal,
-  scope?: {classLevel?: string; subject?: string; contentVersion?: string; planned?: boolean; startSession?: boolean; studyTimezone?: string; timeoutMs?: number},
+  scope?: {classLevel?: string; subject?: string; contentVersion?: string; planned?: boolean; startSession?: boolean; studyTimezone?: string; referenceOnly?: boolean; timeoutMs?: number},
 ): Promise<ChapterNotes | null> {
   try {
     const url = new URL(`${apiBase(context.backendURL)}/notes/${encodeURIComponent(chapterSlug)}`);
@@ -792,6 +803,7 @@ export async function getChapterNotes(
     if (scope?.classLevel) url.searchParams.set("class_level",scope.classLevel);
     if (scope?.subject) url.searchParams.set("subject",scope.subject);
     if (scope?.contentVersion) url.searchParams.set("content_version",scope.contentVersion);
+    if (scope?.referenceOnly) url.searchParams.set("reference_only","true");
     if (scope?.planned) url.searchParams.set("planned","true");
     if (scope?.startSession) url.searchParams.set("start_session","true");
     if (scope?.studyTimezone) url.searchParams.set("study_timezone",scope.studyTimezone);

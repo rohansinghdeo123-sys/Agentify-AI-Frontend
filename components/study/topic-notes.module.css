@@ -157,3 +157,15 @@
 .checkAction[aria-busy="true"] .checkActionLabel { visibility: hidden; }
 .dailyNotes:not([hidden]) { display: grid; gap: 1rem; justify-items: start; }
 .dailyNotes > article { width: 100%; }
+
+
+.dailyPage { margin-block: 1rem; min-width: 0; scroll-margin-block: 1.5rem; }
+.dailyPage:focus-visible { outline: 2px solid var(--notes-accent); outline-offset: .4rem; border-radius: .5rem; }
+
+
+.objective { border-inline-start: 3px solid var(--notes-accent); padding-inline-start: .85rem; margin-block: 1rem; line-height: 1.65; }
+.lessonFlow { margin-block: 1.1rem; padding: 1rem; border: 1px solid var(--market-border, #dbe6ec); border-radius: 1rem; }
+.lessonFlow figcaption { font-weight: 700; margin-block-end: .65rem; }
+.lessonFlow ol { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: 0; margin: 0; list-style: none; }
+.lessonFlow li { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.flowConnector { color: var(--notes-accent); font-weight: 700; }

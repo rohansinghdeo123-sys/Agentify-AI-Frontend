@@ -635,20 +635,27 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
   const notesPageId = searchParams.get("notesPageId");
   const notesBlockId = searchParams.get("notesBlock");
   const notesVersion = searchParams.get("notesVersion");
-  const notesReturn = notesTopic ? studyNotesHref(scope.chapterId,notesTopic,{planned:searchParams.get("notesPlanned") !== "0",classLevel:scope.classLevel,subject:scope.subject,
+  const dailySkill = searchParams.get("notesDailySkill");
+  const returnTopic = searchParams.get("notesReturnTopic") || notesTopic;
+  const returnScope = {planned:searchParams.get("notesPlanned") !== "0", classLevel:scope.classLevel, subject:scope.subject};
+  const dailyReturn = dailySkill && notesPageId && returnTopic
+    ? `${studyNotesHref(scope.chapterId,returnTopic,returnScope)}&${new URLSearchParams({todaySkill:dailySkill,todayPage:notesPageId})}`
+    : "";
+  const notesReturn = dailyReturn || (notesTopic ? studyNotesHref(scope.chapterId,notesTopic,{...returnScope,
     page:notesReference ? notesReference.pageNumber-1 : Math.max(0,Math.floor(Number(notesPage) || 0)),
-    pageId:notesReference?.pageId || notesPageId || undefined,contentVersion:notesReference?.contentVersion || notesVersion || undefined}) : "";
+    pageId:notesReference?.pageId || notesPageId || undefined,contentVersion:notesReference?.contentVersion || notesVersion || undefined}) : "");
   useEffect(() => {
     if (!notesTopic || !userId || authBusy) return;
     setNotesContext("");
     setNotesReference(null);
     let active = true;
     const abort = new AbortController();
-    void getAuthHeaders().then((headers) => active ? getChapterNotes({headers},scope.chapterId,notesTopic,abort.signal,{classLevel:scope.classLevel,subject:scope.subject,contentVersion:notesVersion || undefined}) : null).then((notes) => {
+    void getAuthHeaders().then((headers) => active ? getChapterNotes({headers},scope.chapterId,notesTopic,abort.signal,{classLevel:scope.classLevel,subject:scope.subject,contentVersion:notesVersion || undefined, referenceOnly:Boolean(dailySkill)}) : null).then((notes) => {
       const index = notesPageIndex(notes,{page:notesPage,pageId:notesPageId,version:notesVersion});
       const page = notes?.pages?.[index];
       const block = page?.blocks?.find(item => item.id === notesBlockId);
-      if (active && notesBlockId && (!block || notesVersion !== notes?.content_version)) {
+      if (active && ((notesBlockId && (!block || notesVersion !== notes?.content_version))
+        || (dailySkill && (!page || page.id !== notesPageId || !page.source_section_ids?.includes(dailySkill))))) {
         setError("This passage has changed. Return to notes and open the updated passage.");
         return;
       }
@@ -665,7 +672,7 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
       }
     }).catch(() => {if(active)setError("Page context could not load. Return to notes and retry.");});
     return () => {active=false;abort.abort();};
-  },[notesTopic,notesPage,notesPageId,notesBlockId,notesVersion,userId,authBusy,getAuthHeaders,scope.chapterId,scope.classLevel,scope.subject]);
+  },[notesTopic,notesPage,notesPageId,notesBlockId,notesVersion,dailySkill,userId,authBusy,getAuthHeaders,scope.chapterId,scope.classLevel,scope.subject]);
   const [coachName, setCoachName] = useState("Aria");
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [input, setInput] = useState("");

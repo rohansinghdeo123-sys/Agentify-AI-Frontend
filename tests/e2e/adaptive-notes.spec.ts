@@ -330,3 +330,73 @@ test("a saved route in another class and subject opens its current notes directl
   expect(new URL(page.url()).searchParams.get("classLevel")).toBe("Class 8");
   expect(universal.user_id).toBe(WORKSPACE_TEST_USER_ID);
 });
+
+
+test("the default daily lesson keeps whole pages, saves progress and returns from exact Ask AI context", async ({page}) => {
+  await installWorkspaceMocks(page);
+  const beginnerVersion = "adaptive_notes_v2_daily_beginner";
+  const blockId = "formula-water";
+  const first = {...pages[0], objective:"Explain what changes and what stays the same when water freezes."};
+  const second: NotePage = {...pages[1], id:"water-daily-two", source_section_ids:["physical_states"], blocks:[{
+    id:blockId, kind:"worked_example", text:"Use the molecular formula to check the identity of water.",
+    source_type:"NCERT", presentation:"source_preview", expanded_text:"Water remains H₂O.",
+    worked_steps:["Check the formula on each side.", String.raw`\[\mathrm{H_2O}(l)\rightarrow\mathrm{H_2O}(s)\]`],
+  }], recap:{heading:"What to remember", points:["Water remains H₂O."]}};
+  let saved = first.id;
+  let completed: string[] = [];
+  let exactReference = false;
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({headers});
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      if (body.kind === "position") {
+        saved = body.page_id;
+        completed = body.completed_page_ids;
+      }
+      return route.fulfill({headers,json:{saved:true}});
+    }
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get("reference_only") === "true") {
+      expect(query.get("content_version")).toBe(beginnerVersion);
+      exactReference = true;
+      return route.fulfill({headers,json:{...lesson,pages:[first,second],content_version:beginnerVersion,proficiency:"new_to_it"}});
+    }
+    return route.fulfill({headers,json:{...lesson,daily:{
+      id:"c".repeat(64), study_date:"2026-12-10", budget_minutes:10, tasks:[{
+        skill_id:"physical_states", title:"Physical states", mode:"new_to_it", teaching_mode:"new_to_it", approach:"foundation",
+        pages:[first,second], content_version:beginnerVersion, saved_page_id:saved, completed_page_ids:completed,
+        blocks:first.blocks, page_id:first.id, read:false, check:null, feedback:null,
+      }],
+    }}});
+  });
+  let context: Record<string,unknown> = {};
+  await page.route(`${WORKSPACE_TEST_BACKEND}/coach/chat/stream`, route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({headers});
+    context = route.request().postDataJSON().learning_context;
+    return route.fulfill({headers,contentType:"text/event-stream",body:"data: [DONE]\n\n"});
+  });
+
+  await page.goto(url);
+  const today = page.getByRole("region", {name:"Today’s notes"});
+  await expect(today.getByText("Learning for the First Time",{exact:true})).toBeVisible();
+  await expect(today.getByText(first.objective)).toBeVisible();
+  await expect(today.getByText("Page 1 of 2",{exact:true})).toBeVisible();
+  await today.getByRole("button",{name:"Next",exact:true}).click();
+  await expect.poll(() => saved).toBe(second.id);
+  expect(completed).toEqual([first.id]);
+  await page.reload();
+  await expect(today.getByText("Page 2 of 2",{exact:true})).toBeVisible();
+  await expect(today.getByRole("progressbar")).toHaveAttribute("value","1");
+  await today.getByText("Reveal full worked solution",{exact:true}).click();
+  await expect(today.locator(".katex").first()).toBeVisible();
+  await today.getByRole("link",{name:"Ask AI about try this example 1"}).click();
+  await expect.poll(() => exactReference).toBe(true);
+  await page.getByRole("textbox",{name:"Message your AI tutor"}).fill("Why does the formula stay the same?");
+  await page.getByRole("button",{name:"Send message"}).click();
+  await expect.poll(() => context.notes_block_id).toBe(blockId);
+  expect(context.notes_proficiency).toBe("new_to_it");
+  expect(context.notes_subtopic_ids).toEqual(["physical_states"]);
+  await page.getByRole("link",{name:"Return to notes page"}).click();
+  await expect(today.getByText("Page 2 of 2",{exact:true})).toBeVisible();
+  await expect(today.locator(".katex").first()).toBeVisible();
+});
