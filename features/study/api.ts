@@ -663,9 +663,11 @@ export interface NoteInterrupt {
   explanation?: string;
   source_section_ids?: string[];
   subtopic_ids?: string[];
+  derivation?: "reviewed_practice";
 }
 
 export interface NoteTeachingBlock {
+  id?: string;
   kind: string;
   text: string;
   expanded_text?: string;
@@ -674,6 +676,9 @@ export interface NoteTeachingBlock {
   level?: string;
   source_type?: NotesSourceType;
   source_refs?: NoteSourceReference[];
+  derivation?: "reviewed_teacher_explanation" | "ai_explanation";
+  worked_steps?: string[];
+  table?: { headers: string[]; rows: string[][] };
   interrupt_type?: string;
   heading?: string;
   question?: string;
@@ -693,6 +698,7 @@ export interface NotePage {
   interrupts?: NoteInterrupt[];
   transition?: string; source_section_ids?: string[];
   questions?: Array<{question: string; answer: string}>;
+  recap?: { heading: string; points: string[] };
 }
 
 export type DailyNotesFeedback = {correct: boolean | null; assisted: boolean; explanation: string};

@@ -18,7 +18,18 @@
 .points > li { display: grid; grid-template-columns: .6rem minmax(0, 1fr); gap: .8rem; padding: 1rem 1.1rem; border: 1px solid color-mix(in srgb, var(--notes-accent) 13%, transparent); border-radius: 13px; background: color-mix(in srgb, var(--notes-accent) 4%, var(--market-surface-strong, #fff)); font-size: 1rem; line-height: 1.8; overflow-wrap: anywhere; }
 .dot { width: .4375rem; height: .4375rem; margin-top: .7rem; border-radius: 50%; background: var(--notes-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--notes-accent) 15%, transparent); }
 .points strong { font-weight: 750; }
-.points .example { border-left: 3px solid var(--notes-accent); background: color-mix(in srgb, var(--notes-accent) 9%, var(--market-surface-strong, #fff)); }
+.points > li[data-kind="explanation"] { background: transparent; border-color: transparent; padding-block: .45rem; }
+.points > li:is([data-kind="example"], [data-kind="worked_example"], [data-kind="derivation"], [data-kind="takeaway"]) {
+  border-inline-start: 3px solid var(--notes-accent);
+  background: color-mix(in srgb, var(--notes-accent) 9%, var(--market-surface-strong, #fff));
+}
+.points > li:is([data-kind="formula"], [data-kind="law"], [data-kind="principle"]) {
+  border-inline-start: 3px solid var(--notes-accent);
+}
+.points > li:is([data-kind="misconception"], [data-kind="limitation"], [data-kind="conditions"]) {
+  border-inline-start: 3px solid #c29144;
+  background: color-mix(in srgb, #c29144 10%, var(--market-surface-strong, #fff));
+}
 .exampleLabel { display: block; margin-bottom: .2rem; color: var(--notes-accent); font-size: .8125rem; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; }
 .navigation { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; padding: 1rem; border-radius: 16px; border: 1px solid var(--market-border, #dbe6ec); background: var(--market-surface-strong, #fff); }
 .navigation button, .navigation a, .continue { padding: .7rem 1rem; min-height: 44px; border-radius: 10px; border: 1px solid var(--market-border, #dbe6ec); background: var(--market-surface-strong, #fff); color: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
@@ -34,7 +45,28 @@
 
 .reader[class] { padding-top: max(5rem, calc(env(safe-area-inset-top) + 4.5rem)); }
 
-.teachingText { white-space: pre-line; }
+.teachingText { min-width: 0; white-space: pre-line; }
+.teachingText :global(.katex-display), .review :global(.katex-display), .recap :global(.katex-display) {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: .15rem;
+}
+.provenance { display: block; margin-bottom: .3rem; font-size: .81rem; font-weight: 600; }
+.workedSteps { margin: .4rem 0; padding-inline-start: 1.4rem; list-style: decimal; }
+.workedSteps > li { padding-inline-start: .25rem; }
+.workedSteps > li + li { margin-block-start: .55rem; }
+.workedSteps > li::marker { color: var(--notes-accent); font-weight: 750; }
+.comparison { overflow-x: auto; }
+.comparison table { width: 100%; border-collapse: collapse; }
+.comparison :is(th, td) { text-align: start; vertical-align: top; min-width: 6rem; padding: .55rem; border-bottom: 1px solid var(--market-border, #dbe6ec); }
+.comparison thead { background: color-mix(in srgb, var(--notes-accent) 10%, var(--market-surface-strong, #fff)); }
+.askBlock { display: inline-flex; min-height: 44px; align-items: center; margin-top: .3rem; font-size: .87rem; font-weight: 700; color: var(--notes-accent); text-decoration: underline; text-underline-offset: .15em; }
+.askBlock:focus-visible, .comparison:focus-visible { outline: 2px solid var(--notes-accent); outline-offset: 2px; }
+.recap { margin-block: 1.1rem; border-block: 1px solid var(--market-border, #dbe6ec); padding-block: .85rem; line-height: 1.65; }
+.recap h3 { font-weight: 750; }
+.recap ul { padding-inline-start: 1.25rem; list-style: disc; }
+.recap li + li { margin-block-start: .4rem; }
+.sessionScope { margin-block: .65rem; font-size: .9rem; }
 .transition { margin-top: 1.3rem; padding-left: 1rem; border-left: 3px solid var(--notes-accent); line-height: 1.7; }
 .review { margin-top: 1.5rem; line-height: 1.8; }
 .review li { margin-bottom: 1rem; padding-left: .3rem; }

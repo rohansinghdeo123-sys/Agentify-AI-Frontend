@@ -28,6 +28,7 @@ export function PatternInterrupt({interrupt}:{interrupt:NoteInterrupt}) {
   return <aside className={styles.interrupt} aria-label={interrupt.heading} data-interrupt={type}>
     <span className={styles.exampleLabel}>{interruptLabels[type] || interrupt.type.replaceAll("_"," ")}</span>
     <h3>{interrupt.heading}</h3>
+    {interrupt.derivation === "reviewed_practice" ? <span className={styles.provenance}>NCERT-based practice</span> : null}
     <div className={styles.teachingText}><NoteLearningText text={interrupt.question || interrupt.activity || ""} /></div>
     {interrupt.hint ? <details><summary>Show a hint</summary><div className={styles.teachingText}><NoteLearningText text={interrupt.hint} /></div></details> : null}
     {answer ? <details><summary>Reveal the explanation</summary><div className={styles.teachingText}><NoteLearningText text={answer} /></div></details> : null}

@@ -281,6 +281,35 @@ test("advanced worked previews reveal complete solutions and Markdown keeps scie
   await expect(page.locator(".katex").first()).toBeVisible();
 });
 
+test("Ask AI verifies a selected formula and restores its page and expanded solution", async ({page}) => {
+  await installWorkspaceMocks(page);
+  const blockId = "verified-formula";
+  const state: ChapterNotes = {...lesson, pages: [{...pages[0], blocks: [{
+    id: blockId, kind: "worked_example", source_type: "NCERT", derivation: "reviewed_teacher_explanation",
+    presentation: "source_preview", text: "Balance the reduction half-reaction.",
+    expanded_text: "Cu²⁺ + 2e⁻ → Cu", worked_steps: ["Identify Cu²⁺.", String.raw`\[\mathrm{Cu}^{2+}+2e^-\rightarrow\mathrm{Cu}\]`],
+  }]}]};
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route => route.fulfill({headers,json:state}));
+  let context: Record<string,unknown> = {};
+  await page.route(`${WORKSPACE_TEST_BACKEND}/coach/chat/stream`, route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({headers});
+    context = route.request().postDataJSON().learning_context;
+    return route.fulfill({headers,contentType:"text/event-stream",body:"data: [DONE]\n\n"});
+  });
+  await page.goto(url);
+  const student = page.locator("article");
+  await student.getByText("Reveal full worked solution",{exact:true}).click();
+  await expect(student.locator(".katex").first()).toBeVisible();
+  const ask = student.getByRole("link",{name:"Ask AI about try this example 1"});
+  await ask.click();
+  await page.getByRole("textbox",{name:"Message your AI tutor"}).fill("Why are two electrons needed?");
+  await page.getByRole("button",{name:"Send message"}).click();
+  await expect.poll(() => context.notes_block_id).toBe(blockId);
+  await page.getByRole("link",{name:"Return to notes page"}).click();
+  await expect(page.getByText("Page 1 of 1",{exact:true})).toBeVisible();
+  await expect(page.locator("article details").first()).toHaveAttribute("open", "");
+});
+
 test("a saved route in another class and subject opens its current notes directly",async({page})=>{
   await installWorkspaceMocks(page);
   const universal = JSON.parse(JSON.stringify(planned.route)

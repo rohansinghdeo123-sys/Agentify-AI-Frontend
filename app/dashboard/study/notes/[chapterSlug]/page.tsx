@@ -2,10 +2,8 @@
 import { LegacyNotesContent } from "./LegacyNotes";
 import { useAuth } from "@/context/AuthContext";
 import { getChapterNotes, getStudyLabContext, recordStudyRouteHeartbeat, StudyApiError, type ChapterNotes, type NotePage } from "@/features/study/api";
-import NotesChemistryText from "@/components/study/NotesChemistryText";
 import ThemedNotePoints from "@/components/study/ThemedNotePoints";
 import DailyNotes, { useDailyNotesActivity } from "@/components/study/DailyNotes";
-import { notePoints } from "@/components/study/notePoints";
 import noteStyles from "@/components/study/topic-notes.module.css";
 import { LoadingState } from "@/components/ui/Polished";
 import SelectionAccent from "@/components/ui/SelectionAccent";
@@ -118,6 +116,7 @@ function TopicNotesReader() {
   const timeUp = deadline === expiredDeadline;
   useDailyNotesActivity(notes?.daily?.id, !loading && !timeUp && !finishOutcome);
   const finishInFlight = useRef(false);
+  const article = useRef<HTMLElement>(null);
   const retryLoad = useCallback(() => {
     setLoadError(null);
     setLoading(true);
@@ -178,16 +177,42 @@ function TopicNotesReader() {
     })();
     return () => controller.abort();
   }, [userId, getAuthHeaders, getIdToken, chapterSlug, topic, attempt]);
-  useEffect(()=>{
-    if (!loading) {
-      const scroller = document.getElementById("main-content");
-      if (scroller) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
-    }
-  },[loading]);
   const pages: NotePage[] = notes?.pages || notes?.concepts.map((c) => ({id:c.id,title:c.title,source:undefined as string | undefined, source_pages:undefined as number[] | undefined, teaching_format:undefined as string | undefined,text:[c.definition,c.explanation,...c.key_points.map((p)=>`- ${p}`),...c.formulas,...c.examples].filter(Boolean).join("\n\n")})) || [];
   const page = notesPageIndex(notes,{page:requestedPage,pageId:params.get("pageId"),version:params.get("notesVersion")});
   const current = pages[page];
+  const savedScrollKey = current && userId ? `agentify-notes-return:${userId}:${current.id}` : "";
+  useEffect(() => {
+    if (loading) return;
+    const main = document.getElementById("main-content");
+    if (!main) return;
+    main.scrollLeft = 0;
+    main.scrollTop = 0;
+    if (!savedScrollKey || !article.current) return;
+    try {
+      const entry = sessionStorage.getItem(savedScrollKey);
+      if (!entry) return;
+      const position = JSON.parse(entry);
+      sessionStorage.removeItem(savedScrollKey);
+      article.current.querySelectorAll("details").forEach((details, index) => {
+        details.open = Array.isArray(position.open) && position.open.includes(index);
+      });
+      if (Number.isFinite(position.top)) main.scrollTop = position.top;
+      if (Number.isFinite(position.windowTop)) window.scrollTo(0, position.windowTop);
+    } catch { /* Storage is optional. The page bookmark still restores. */ }
+  }, [loading, savedScrollKey, showFull]);
+  const rememberAskPosition = () => {
+    if (!savedScrollKey) return;
+    try {
+      const details = Array.from(article.current?.querySelectorAll("details") || []);
+      sessionStorage.setItem(savedScrollKey, JSON.stringify({
+        top: document.getElementById("main-content")?.scrollTop || 0,
+        windowTop: window.scrollY,
+        open: details.flatMap((item, index) => item.open ? [index] : []),
+      }));
+    } catch { /* Storage is optional. */ }
+  };
   const daily = notes?.daily;
+  const portion = notes?.session_portion;
   const tracksCompletedPages = notes?.completed_page_ids !== undefined;
   const readingQuery = () => {
     const query = new URLSearchParams(params.toString());
@@ -287,7 +312,7 @@ function TopicNotesReader() {
     catch {setError("Reading progress still could not sync. Keep this page open and retry.");}
   };
   const studyScope: StudyScope = {source:"syllabus",catalogSource:notes?.catalog_source || "published",classLevel:notes?.chapter.class_level,subject:notes?.chapter.subject || "",chapterId:chapterSlug,chapterLabel:notes?.chapter.name || chapterSlug,topicId:notes?.topic_id || topic || current?.id || "",topicLabel:notes?.topic_title || current?.title || ""};
-  const askHref = current ? `${studySessionHref(createConversationId(),studyScope,{fresh:true})}&entry=ask_ai&notesPage=${page}&notesPageId=${encodeURIComponent(current.id)}&notesVersion=${encodeURIComponent(notes?.content_version || "")}&notesTopic=${encodeURIComponent(notes?.topic_id || topic || current.id)}` : "#";
+  const askHref = current ? `${studySessionHref(createConversationId(),studyScope,{fresh:true})}&entry=ask_ai&notesPage=${page}&notesPageId=${encodeURIComponent(current.id)}&notesVersion=${encodeURIComponent(notes?.content_version || "")}&notesTopic=${encodeURIComponent(notes?.topic_id || topic || current.id)}&notesPlanned=${requestScope.current.planned ? "1" : "0"}` : "#";
   const continueHref = notes?.topic_id===notes?.active_unit_id && notes?.can_save_position!==false
     ? "/dashboard/study?planned=1&fromNotes=1"
     : `${studySessionHref(createConversationId(),studyScope,{fresh:true})}&entry=learn`;
@@ -344,17 +369,25 @@ function TopicNotesReader() {
         <span>Page {page+1} of {pages.length}</span>
         {timedTopic && !finishOutcome && page===pages.length-1 ? <button disabled={finishing || completedPages.length - Number(completedPages.includes(current.id)) !== pages.length-1} onClick={()=>void markPageRead()}>{finishing ? "Opening next topic…" : "Finish topic"}</button> :
           <button disabled={finishing || page===pages.length-1 || timeUp} onClick={()=>void navigate(page+1)}>Next</button>}
-        <Link href={askHref}>Ask AI about this page</Link>
+        <Link href={askHref} onClick={rememberAskPosition}>Ask AI about this page</Link>
       </nav>
       <progress aria-label="Reading progress" value={tracksCompletedPages ? completedPages.length : page+1} max={pages.length} className="journey-progress" />
       {tracksCompletedPages ? <p className={noteStyles.readingSummary}>{completedPages.length} of {pages.length} pages read</p> : null}
-      <article key={current.id} className={`${noteStyles.card} journey-reveal`} data-tone={page % 3}>
-        <div className={noteStyles.eyebrow}><span>{notesSourceLabel(current.source_type) || current.source || "Concept notes"}</span><span className={noteStyles.badge}>{current.blocks?.length || notePoints(current.text).length} key {(current.blocks?.length || notePoints(current.text).length) === 1 ? "point" : "points"}</span></div>
+      {portion && portion.end_page < pages.length - 1 && !timeUp && !finishOutcome ? <p className={noteStyles.sessionScope}>
+        Today’s suggested reading {portion.start_page === portion.end_page ? `is page ${portion.start_page + 1}`
+          : `is pages ${portion.start_page + 1}–${portion.end_page + 1}`}. You can resume at your saved page in your next session.
+      </p> : null}
+      <article ref={article} key={current.id} className={`${noteStyles.card} journey-reveal`} data-tone={page % 3}>
         <div className={noteStyles.sourceBadges}>{[...new Set([...(current.source_types || []),...(current.provenance || current.source_refs || []).flatMap(reference=>reference.source_type ? [reference.source_type] : [])])].map(type=><NotesSourceBadge key={type} type={type} />)}</div>
-        <h2>{current.title}</h2>{current.source_pages?.length ? <p>{notesSourceLabel(current.source_type) || current.source || "Source"} · PDF page {current.source_pages.join(", ")}</p> : null}<ThemedNotePoints text={current.text} blocks={current.blocks} />
+        <h2>{current.title}</h2>{current.source_pages?.length ? <p>{notesSourceLabel(current.source_type) || current.source || "Source"} reference · PDF {current.source_pages.length === 1 ? "page" : "pages"} {current.source_pages.join(", ")}</p> : null}
+        <ThemedNotePoints text={current.text} blocks={current.blocks} onOpenAsk={rememberAskPosition}
+          askHref={notes?.content_version ? id => `${askHref}&notesBlock=${encodeURIComponent(id)}` : undefined} />
         {current.interrupts?.map((interrupt,i)=><PatternInterrupt key={`${current.id}-${i}`} interrupt={interrupt} />)}
-        {current.questions?.length ? <section className={noteStyles.review} aria-label="Check your understanding"><h3>Check your understanding</h3><ol>{current.questions.map((q,i)=><li key={i}><NotesChemistryText text={q.question} /><details><summary>Check the reasoning</summary><NotesChemistryText text={q.answer} /></details></li>)}</ol></section> : null}
-        {current.transition ? <p className={noteStyles.transition}><NotesChemistryText text={current.transition} /></p> : null}
+        {current.recap ? <section className={noteStyles.recap} aria-label={current.recap.heading}><h3>{current.recap.heading}</h3>
+          <ul>{current.recap.points.map(point => <li key={point}><NoteLearningText text={point} /></li>)}</ul>
+        </section> : null}
+        {current.questions?.length ? <section className={noteStyles.review} aria-label="Check your understanding"><h3>Check your understanding</h3><ol>{current.questions.map((q,i)=><li key={i}><NoteLearningText text={q.question} /><details><summary>Check the reasoning</summary><NoteLearningText text={q.answer} /></details></li>)}</ol></section> : null}
+        {current.transition ? <div className={noteStyles.transition}><NoteLearningText text={current.transition} /></div> : null}
       </article>
       {tracksCompletedPages ? <button type="button" className={noteStyles.markRead} disabled={finishing || completedPages.includes(current.id)} onClick={()=>void markPageRead()}>{completedPages.includes(current.id) ? "Page marked read" : "Mark page read"}</button> : null}
       <p>Reading progress records your position. Demonstrate mastery with a quick check.</p>

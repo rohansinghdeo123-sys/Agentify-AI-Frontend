@@ -2,6 +2,7 @@
 import { Button } from "@/components/ui/primitives";
 import { useRef, useState } from "react";
 import { getStudyRouteCheck, recordStudyRouteHeartbeat, type StudyRouteCheck } from "@/features/study/api";
+import { NoteLearningText } from "./NoteLearningBlocks";
 import styles from "./planned-learning.module.css";
 
 type Props = {
@@ -49,10 +50,10 @@ export default function StudyQuickCheck(props: Props) {
     {error ? <p role="alert">{error}</p> : null}
     {!check ? <Button type="button" className={styles.checkAction} disabled={loading} onClick={() => void load()}>{loading ? "Preparing check..." : "Start / resume quick check"}</Button> : <>
       {check.questions.map((q, index) => <fieldset key={q.id} disabled={props.saving}>
-        <legend>{index + 1}. {q.question}</legend>
+        <legend><NoteLearningText text={`${index + 1}. ${q.question}`} /></legend>
         {q.options.map((option) => <label key={option}>
           <input type="radio" name={`check-${q.id}`} checked={answers[q.id] === option[0]}
-            onChange={() => void choose(q.id, option[0])} /> {option}
+            onChange={() => void choose(q.id, option[0])} /> <NoteLearningText text={option} />
         </label>)}
       </fieldset>)}
       <Button type="button" className={styles.checkAction} disabled={syncing || props.saving || check.questions.some((q) => !answers[q.id])}

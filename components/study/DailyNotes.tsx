@@ -111,7 +111,7 @@ export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpe
     }}>Put the notes away and try</button> : <form onSubmit={save} className={styles.dailyCheck}>
       {item ? <>
         <h3>{item.kind === "self_check" ? "Check your reasoning" : "Try a quick check"}</h3>
-        <p><NoteLearningText text={item.question} /></p>
+        <div><NoteLearningText text={item.question} /></div>
         {!feedback && item.kind !== "self_check" && <>
           <label>Your answer<input value={answer} onChange={event => setAnswer(event.target.value)} required maxLength={250} autoComplete="off" disabled={working || timedOut} /></label>
           {assisted && <p>Answer with support. This attempt is for practice.</p>}
@@ -123,7 +123,7 @@ export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpe
       </button>}
       {feedback && <div className={styles.interrupt} role="status">
         <strong>{feedback.correct === null ? "Compare your reasoning" : feedback.correct ? "Correct" : "Review this step"}</strong>
-        <p><NoteLearningText text={feedback.explanation} /></p>
+        <div><NoteLearningText text={feedback.explanation} /></div>
         {feedback.assisted && <p>This attempt was saved as practice with support.</p>}
       </div>}
       {read && <p role="status">Review saved.</p>}

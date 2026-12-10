@@ -445,6 +445,7 @@ function StudyComposer({
   value,
   coachName,
   loading,
+  contextReady,
   listening,
   speechSupported,
   attachments,
@@ -470,6 +471,7 @@ function StudyComposer({
   value: string;
   coachName: string;
   loading: boolean;
+  contextReady: boolean;
   listening: boolean;
   speechSupported: boolean;
   attachments: PendingAttachment[];
@@ -492,11 +494,11 @@ function StudyComposer({
   onVoice: () => void;
   onSend: () => void;
 }) {
-  const canSend = Boolean(value.trim() || attachments.length) || loading;
+  const canSend = loading || (contextReady && Boolean(value.trim() || attachments.length));
   return (
     <div className={styles.composerWrap}>
       <div className={styles.composerMeta} role="status" aria-live="polite">
-        <span>{loading ? `${coachName} is responding…` : "Enter to send · Shift+Enter for a new line"}</span>
+        <span>{loading ? `${coachName} is responding…` : contextReady ? "Enter to send · Shift+Enter for a new line" : "Preparing your notes context…"}</span>
         <span>{speechSupported ? "Voice available" : "Text ready"}</span>
       </div>
       <div className={styles.composerCard}>
@@ -627,12 +629,13 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
   );
   const authBusy = loading || authLoading;
   const [notesContext, setNotesContext] = useState("");
-  const [notesReference, setNotesReference] = useState<{contentVersion: string; pageNumber: number; pageId: string; sourceFingerprint: string; subtopicIds: string[]; proficiency: string; explanationStyle: string} | null>(null);
+  const [notesReference, setNotesReference] = useState<{contentVersion: string; pageNumber: number; pageId: string; blockId?: string; sourceFingerprint: string; subtopicIds: string[]; proficiency: string; explanationStyle: string} | null>(null);
   const notesTopic = searchParams.get("notesTopic");
   const notesPage = searchParams.get("notesPage");
   const notesPageId = searchParams.get("notesPageId");
+  const notesBlockId = searchParams.get("notesBlock");
   const notesVersion = searchParams.get("notesVersion");
-  const notesReturn = notesTopic ? studyNotesHref(scope.chapterId,notesTopic,{planned:true,classLevel:scope.classLevel,subject:scope.subject,
+  const notesReturn = notesTopic ? studyNotesHref(scope.chapterId,notesTopic,{planned:searchParams.get("notesPlanned") !== "0",classLevel:scope.classLevel,subject:scope.subject,
     page:notesReference ? notesReference.pageNumber-1 : Math.max(0,Math.floor(Number(notesPage) || 0)),
     pageId:notesReference?.pageId || notesPageId || undefined,contentVersion:notesReference?.contentVersion || notesVersion || undefined}) : "";
   useEffect(() => {
@@ -644,17 +647,25 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
     void getAuthHeaders().then((headers) => active ? getChapterNotes({headers},scope.chapterId,notesTopic,abort.signal,{classLevel:scope.classLevel,subject:scope.subject,contentVersion:notesVersion || undefined}) : null).then((notes) => {
       const index = notesPageIndex(notes,{page:notesPage,pageId:notesPageId,version:notesVersion});
       const page = notes?.pages?.[index];
+      const block = page?.blocks?.find(item => item.id === notesBlockId);
+      if (active && notesBlockId && (!block || notesVersion !== notes?.content_version)) {
+        setError("This passage has changed. Return to notes and open the updated passage.");
+        return;
+      }
       if (active && page) {
-        setNotesReference({contentVersion:notes?.content_version || "", pageNumber:index+1,pageId:page.id,sourceFingerprint:notes?.source_fingerprint || "", subtopicIds:page.source_section_ids || [], proficiency:notes?.proficiency || "new_to_it", explanationStyle:notes?.explanation_style || "balanced"});
+        setNotesReference({contentVersion:notes?.content_version || "", pageNumber:index+1,pageId:page.id,blockId:block?.id,sourceFingerprint:notes?.source_fingerprint || "", subtopicIds:page.source_section_ids || [], proficiency:notes?.proficiency || "new_to_it", explanationStyle:notes?.explanation_style || "balanced"});
         const teaching = page.blocks?.length ? page.blocks.map(block=>`[${block.source_type || page.source_type || page.source || "Retrieved source"}] ${block.expanded_text || block.text}`).join("\n\n") : page.text;
         const activities = (page.interrupts || []).map(interrupt=>`${interrupt.heading}: ${interrupt.question || interrupt.activity || ""}${interrupt.answer ? `\nReasoning: ${interrupt.answer}` : ""}`).join("\n\n");
-        setNotesContext(`Current notes reference. Source: ${page.source_type || page.source || "Study notes"}. Retrieved source references: ${JSON.stringify(page.provenance || page.source_refs || [])}. Source PDF pages: ${(page.source_pages || []).join(", ")}. Teaching format: ${page.teaching_format || "concept"}. Class: ${notes!.chapter.class_level}. Subject: ${notes!.chapter.subject}. Chapter: ${notes!.chapter.name}. Planning topic: ${notes!.topic_title}. Subtopic: ${page.title}. Page: ${index+1}. Proficiency: ${notes!.proficiency}. Explanation preference: ${notes!.explanation_style || "balanced"}. Configured full-topic time: ${notes!.estimated_minutes?.min}–${notes!.estimated_minutes?.max} min; today’s allocated portion: ${notes!.allocated_session_minutes ?? "not specified"} min. Teach only this page and its prerequisites. Use the retrieved NCERT material. Preserve formulas, units and conditions, and do not attribute claims to an unretrieved source.\n${teaching}\n${activities}`);
+        const selected = block ? `Start with the selected ${block.kind.replaceAll("_", " ")}. Use the surrounding page for prerequisites only when relevant.\n` : "";
+        const topicTime = notes?.estimated_minutes ? `Configured full-topic time: ${notes.estimated_minutes.min}–${notes.estimated_minutes.max} min. ` : "";
+        const allocation = notes?.allocated_session_minutes ? `Today's allocated reading portion: ${notes.allocated_session_minutes} min. ` : "";
+        setNotesContext(`Current notes reference. Source: ${page.source_type || page.source || "Study notes"}. Retrieved source references: ${JSON.stringify(page.provenance || page.source_refs || [])}. Source PDF pages: ${(page.source_pages || []).join(", ")}. Teaching format: ${page.teaching_format || "concept"}. Class: ${notes!.chapter.class_level}. Subject: ${notes!.chapter.subject}. Chapter: ${notes!.chapter.name}. Planning topic: ${notes!.topic_title}. Subtopic: ${page.title}. Page: ${index+1}. Proficiency: ${notes!.proficiency}. Explanation preference: ${notes!.explanation_style || "balanced"}. ${topicTime}${allocation}Teach only this page and its prerequisites. Use the retrieved NCERT material. Preserve formulas, units and conditions, and do not attribute claims to an unretrieved source.\n${selected}${block ? "" : `${teaching}\n${activities}`}`);
       } else if (active) {
         setError("This notes page is no longer available. Return to notes to open the updated material.");
       }
     }).catch(() => {if(active)setError("Page context could not load. Return to notes and retry.");});
     return () => {active=false;abort.abort();};
-  },[notesTopic,notesPage,notesPageId,notesVersion,userId,authBusy,getAuthHeaders,scope.chapterId,scope.classLevel,scope.subject]);
+  },[notesTopic,notesPage,notesPageId,notesBlockId,notesVersion,userId,authBusy,getAuthHeaders,scope.chapterId,scope.classLevel,scope.subject]);
   const [coachName, setCoachName] = useState("Aria");
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [input, setInput] = useState("");
@@ -930,7 +941,7 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
             weak_signals: mentor.weakSignals,
           },
           learningContext: {
-            ...(notesReference?.contentVersion ? {notes_content_version:notesReference.contentVersion,notes_page_number:notesReference.pageNumber,notes_page_id:notesReference.pageId,notes_source_fingerprint:notesReference.sourceFingerprint,notes_subtopic_ids:notesReference.subtopicIds,notes_proficiency:notesReference.proficiency,notes_explanation_style:notesReference.explanationStyle} : {}),
+            ...(notesReference?.contentVersion ? {notes_content_version:notesReference.contentVersion,notes_page_number:notesReference.pageNumber,notes_page_id:notesReference.pageId,notes_block_id:notesReference.blockId,notes_source_fingerprint:notesReference.sourceFingerprint,notes_subtopic_ids:notesReference.subtopicIds,notes_proficiency:notesReference.proficiency,notes_explanation_style:notesReference.explanationStyle} : {}),
             is_follow_up: tutorContext.isFollowUp,
             previous_user_question: tutorContext.previousQuestion,
             previous_ai_answer: tutorContext.previousAnswer,
@@ -1392,6 +1403,7 @@ function StudySessionRoom({ conversationId }: { conversationId: string }) {
         ) : null}
 
         <StudyComposer
+          contextReady={!notesTopic || Boolean(notesContext)}
           value={input}
           coachName={coachName}
           loading={loadingAnswer}
