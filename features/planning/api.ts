@@ -581,8 +581,10 @@ function matchesStudyRoute(route: StudyRouteState, userId: string, payload: Stud
     || portfolio.chapters.length !== payload.chapters.length) return false;
 
   const chapterIdentity = (ref: string) => {
-    const legacy = knownLegacyPlanningChapter({ value: ref, label: ref, aliases: [] }, payload.class_level, payload.subject);
-    return normalizeCatalogIdentity(legacy?.value ?? ref);
+    const knownChapter = BUILTIN_PLANNING_CHAPTERS.find((chapter) =>
+      planningCatalogScopeMatches(chapter, payload.class_level, payload.subject)
+      && planningCatalogChapterMatches(chapter, ref));
+    return normalizeCatalogIdentity(knownChapter?.value ?? ref);
   };
   const selected = new Map(payload.chapters.map((chapter) => [
     chapterIdentity(chapter.chapter_ref), chapter.chapter_proficiency,

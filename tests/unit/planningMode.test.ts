@@ -27,6 +27,7 @@ import {
   generatePlanningRoadmap,
   isPlanningPlanSupported,
   planningCatalogChapterMatches,
+  startStudyRoute,
   type PlanningCatalogChapter,
 } from "@/features/planning/api";
 import {
@@ -37,6 +38,55 @@ import {
 } from "@/features/planning/storage";
 import { resetApiClientForTests } from "@/lib/apiClient";
 import { BUILTIN_CHAPTERS, findCatalogChapter, reconcileSelection } from "@/lib/catalog";
+import planned from "../e2e/fixtures/planned-learning.json";
+
+describe("saved route recovery", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetApiClientForTests();
+  });
+
+  it("accepts the saved canonical Redox route after a fallback selection's response is lost", async () => {
+    const chapter = {
+      chapter_slug: "ncert_class_11_chemistry_chapter_7_redox_reactions",
+      chapter: "Redox Reactions",
+    };
+    const original = planned.route.portfolio;
+    const saved = {
+      ...planned.route,
+      portfolio: {
+        ...original,
+        chapters: [{ ...original.chapters[0], ...chapter }],
+        global_next_step: { ...original.global_next_step, ...chapter },
+        today_route: {
+          ...original.today_route,
+          items: original.today_route.items.map((item) => ({ ...item, ...chapter })),
+        },
+      },
+    };
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(Response.json(saved));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(startStudyRoute({
+      backendURL: "https://backend.test",
+      userId: saved.user_id,
+      getAuthHeaders: async () => ({ Authorization: "Bearer test-token" }),
+    }, {
+      class_level: "Class 11",
+      subject: "Chemistry",
+      chapters: [{ chapter_ref: "redox_reactions", chapter_proficiency: "new_to_it" }],
+      study_time_today: "60",
+    })).resolves.toMatchObject({
+      portfolio: { chapters: [{ ...chapter, chapter_proficiency: "new_to_it" }] },
+    });
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      `/planning/route/start/${saved.user_id}`,
+      `/planning/route/current/${saved.user_id}`,
+    ]);
+  });
+});
 
 function readSource(relativePath: string) {
   return readFileSync(join(process.cwd(), relativePath), "utf8");

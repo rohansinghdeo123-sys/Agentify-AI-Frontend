@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { installWorkspaceMocks, WORKSPACE_TEST_BACKEND } from "./helpers/mockWorkspace";
+import { installWorkspaceMocks, WORKSPACE_TEST_BACKEND, WORKSPACE_TEST_USER_ID } from "./helpers/mockWorkspace";
 import planned from "./fixtures/planned-learning.json";
 
 test("the active roadmap expands one accessible topic at a time on narrow screens", async ({ page, isMobile }) => {
@@ -58,6 +58,75 @@ test("a temporary catalog failure keeps reviewed chapters selectable and can rec
   await page.getByRole("button", {name: "Try again"}).click();
   await expect(page.getByText("The live syllabus is unavailable.", {exact:false})).toHaveCount(0);
   await expect(chapter).toBeChecked();
+});
+
+test("saved Redox proficiency works with the fallback syllabus and survives catalog recovery", async ({ page }) => {
+  await installWorkspaceMocks(page, "dark");
+  const redox = "ncert_class_11_chemistry_chapter_7_redox_reactions";
+  const draftKey = `agentify:planning:v7:${WORKSPACE_TEST_USER_ID}:draft`;
+  await page.evaluate(({ draftKey, redox }) => {
+    localStorage.setItem(draftKey, JSON.stringify({
+      classLevel: "Class 11", subject: "Chemistry",
+      chapterChoices: [{ chapter: redox, chapterProficiency: "" }], studyTimeToday: "60",
+    }));
+  }, { draftKey, redox });
+
+  let unavailable = true;
+  const headers = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "Authorization, Content-Type",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+  };
+  await page.route(`${WORKSPACE_TEST_BACKEND}/catalog`, route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    return unavailable
+      ? route.fulfill({ status: 503, headers, json: { detail: "Temporarily unavailable" } })
+      : route.fulfill({ headers, json: { planning_chapters: [{
+          canonical_slug: redox, name: "Redox Reactions", class_level: "Class 11", subject: "Chemistry",
+          aliases: ["redox_reactions"], supported: true, roadmap_version: "planning_roadmap_v2",
+        }] } });
+  });
+
+  await page.goto("/dashboard/planning");
+  const notice = page.getByRole("status").filter({ hasText: "live syllabus is unavailable" });
+  const chapter = page.getByRole("checkbox", { name: /Redox Reactions/ });
+  const proficiency = page.getByRole("combobox", { name: "How well do you know Redox Reactions?" });
+  const build = page.getByRole("button", { name: "Build My Roadmap" });
+
+  await expect(notice).toBeVisible();
+  await expect(chapter).toBeChecked();
+  for (const mode of ["new_to_it", "know_the_basics", "mostly_confident"]) {
+    await proficiency.selectOption(mode);
+    await expect(proficiency).toHaveValue(mode);
+    await expect(build).toBeEnabled();
+  }
+
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await expect(proficiency).toHaveValue("mostly_confident");
+  await expect(page.getByRole("button", { name: "1 hour", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  await chapter.focus();
+  await page.keyboard.press("Space");
+  await expect(proficiency).toHaveCount(0);
+  await page.keyboard.press("Space");
+  await expect(chapter).toBeChecked();
+  await proficiency.selectOption("know_the_basics");
+
+  unavailable = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(chapter).toBeChecked();
+  await expect(proficiency).toHaveValue("know_the_basics");
+  await expect(build).toBeEnabled();
+
+  const submitted = page.waitForRequest(request => request.method() === "POST"
+    && request.url() === `${WORKSPACE_TEST_BACKEND}/planning/route/start/${WORKSPACE_TEST_USER_ID}`);
+  await build.click();
+  expect((await submitted).postDataJSON()).toMatchObject({
+    chapters: [{ chapter_ref: redox, chapter_proficiency: "know_the_basics" }],
+    study_time_today: "60",
+  });
 });
 
 for (const theme of ["light", "dark"] as const) {

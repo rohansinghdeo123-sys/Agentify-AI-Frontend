@@ -27,6 +27,7 @@ import {
 } from "./api";
 import {
   planningPlanFromPortfolioState,
+  type PlanningChapterChoice,
   type PlanningChapterProficiency,
   type PlanningDraft,
   type PlanningPlan,
@@ -45,6 +46,8 @@ import {
   writePlanningPortfolioState,
 } from "./storage";
 
+type SelectedChapter = PlanningCatalogChapter & Pick<PlanningChapterChoice, "chapterProficiency">;
+
 type PlanningExperienceValue = {
   sharedRoute: StudyRouteState | null;
   authBusy: boolean;
@@ -56,7 +59,7 @@ type PlanningExperienceValue = {
   chapters: PlanningCatalogChapter[];
   catalogSettled: boolean;
   catalogNotice: string;
-  selectedChapters: PlanningCatalogChapter[];
+  selectedChapters: SelectedChapter[];
   scopes: PlanningScope[];
   portfolio: PlanningPortfolio | null;
   activePlan: PlanningPlan | null;
@@ -85,6 +88,22 @@ const DEFAULT_DRAFT: PlanningDraft = {
   chapterChoices: [],
   studyTimeToday: "",
 };
+
+function chapterForChoice(catalog: PlanningCatalogChapter[], reference: string) {
+  return catalog.find((chapter) => chapter.value === reference)
+    ?? catalog.find((chapter) => planningCatalogChapterMatches(chapter, reference));
+}
+
+function resolveChapterChoices(catalog: PlanningCatalogChapter[], choices: PlanningChapterChoice[]) {
+  const selected = new Map<string, SelectedChapter>();
+  for (const choice of choices) {
+    const chapter = chapterForChoice(catalog, choice.chapter);
+    if (chapter && !selected.get(chapter.value)?.chapterProficiency) {
+      selected.set(chapter.value, { ...chapter, chapterProficiency: choice.chapterProficiency });
+    }
+  }
+  return [...selected.values()];
+}
 
 function portfolioMatchesCatalog(
   portfolio: PlanningPortfolio,
@@ -139,22 +158,20 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
     (left.order ?? Number.MAX_SAFE_INTEGER) - (right.order ?? Number.MAX_SAFE_INTEGER)
     || left.label.localeCompare(right.label)
   )), [catalogChapters, draft.classLevel, draft.subject]);
-  const selectedChapters = useMemo(() => draft.chapterChoices.flatMap((choice) => {
-    const chapter = chapters.find((candidate) => planningCatalogChapterMatches(candidate, choice.chapter));
-    return chapter ? [chapter] : [];
-  }), [chapters, draft.chapterChoices]);
-  const scopes = useMemo<PlanningScope[]>(() => draft.chapterChoices.flatMap((choice) => {
-    const selected = chapters.find((candidate) => planningCatalogChapterMatches(candidate, choice.chapter));
-    if (!selected || !choice.chapterProficiency) return [];
-    return [{
-      chapter: selected.value,
-      chapterLabel: selected.label,
-      subject: selected.subject,
-      classLevel: selected.classLevel,
-      chapterProficiency: choice.chapterProficiency,
+  const selectedChapters = useMemo(
+    () => resolveChapterChoices(chapters, draft.chapterChoices),
+    [chapters, draft.chapterChoices],
+  );
+  const scopes = useMemo<PlanningScope[]>(() => selectedChapters.flatMap((chapter) => (
+    chapter.chapterProficiency ? [{
+      chapter: chapter.value,
+      chapterLabel: chapter.label,
+      subject: chapter.subject,
+      classLevel: chapter.classLevel,
+      chapterProficiency: chapter.chapterProficiency,
       studyTimeToday: draft.studyTimeToday,
-    }];
-  }), [chapters, draft.chapterChoices, draft.studyTimeToday]);
+    }] : []
+  )), [selectedChapters, draft.studyTimeToday]);
   const supportCatalog = catalogChapters.length ? catalogChapters : BUILTIN_PLANNING_CHAPTERS;
   const portfolio = useMemo(() => (
     portfolioState && portfolioMatchesCatalog(portfolioState.portfolio, supportCatalog)
@@ -328,14 +345,8 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
       const availableChapters = catalogChapters.filter((chapter) => (
         planningCatalogScopeMatches(chapter, classLevel, subject)
       ));
-      const chapterChoices = current.chapterChoices.flatMap((choice) => {
-        const matched = availableChapters.find((chapter) => planningCatalogChapterMatches(chapter, choice.chapter))
-          || (!current.classLevel && !current.subject
-            ? catalogChapters.find((chapter) => planningCatalogChapterMatches(chapter, choice.chapter))
-            : undefined);
-        if (!matched || !planningCatalogScopeMatches(matched, classLevel, subject)) return [];
-        return [{ ...choice, chapter: matched.value }];
-      }).filter((choice, index, all) => all.findIndex((item) => item.chapter === choice.chapter) === index);
+      const chapterChoices = resolveChapterChoices(availableChapters, current.chapterChoices)
+        .map(({ value, chapterProficiency }) => ({ chapter: value, chapterProficiency }));
       if (
         classLevel === current.classLevel
         && subject === current.subject
@@ -386,7 +397,7 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
   }, [changeSetup, draft]);
 
   const setChapterSelected = useCallback((chapter: string, selected: boolean) => {
-    const exists = draft.chapterChoices.some((choice) => choice.chapter === chapter);
+    const exists = selectedChapters.some((choice) => choice.value === chapter);
     if (selected && !exists) {
       if (draft.chapterChoices.length >= 6) {
         setError("Choose up to six chapters at a time so the roadmap stays clear.");
@@ -398,21 +409,21 @@ export function PlanningExperienceProvider({ children }: { children: ReactNode }
     if (!selected && exists) {
       changeSetup({
         ...draft,
-        chapterChoices: draft.chapterChoices.filter((choice) => choice.chapter !== chapter),
+        chapterChoices: draft.chapterChoices.filter((choice) => chapterForChoice(chapters, choice.chapter)?.value !== chapter),
       });
     }
-  }, [changeSetup, draft]);
+  }, [changeSetup, chapters, draft, selectedChapters]);
 
   const setChapterProficiency = useCallback((chapter: string, chapterProficiency: PlanningChapterProficiency) => {
     changeSetup({
       ...draft,
       chapterChoices: draft.chapterChoices.map((choice) => (
-        choice.chapter === chapter
+        chapterForChoice(chapters, choice.chapter)?.value === chapter
           ? { ...choice, chapterProficiency }
           : choice
       )),
     });
-  }, [changeSetup, draft]);
+  }, [changeSetup, chapters, draft]);
 
   const setStudyTimeToday = useCallback((studyTimeToday: PlanningStudyTime | "") => {
     changeSetup({ ...draft, studyTimeToday });

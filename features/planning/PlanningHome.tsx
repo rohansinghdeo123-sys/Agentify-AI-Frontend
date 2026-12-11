@@ -85,9 +85,8 @@ export default function PlanningHome() {
 
   const classSelected = classOptions.some((option) => option.value === draft.classLevel);
   const subjectSelected = subjectOptions.some((option) => option.value === draft.subject);
-  const allProficienciesReady = selectedChapters.length > 0 && selectedChapters.every((chapter) => (
-    draft.chapterChoices.some((choice) => choice.chapter === chapter.value && Boolean(choice.chapterProficiency))
-  ));
+  const allProficienciesReady = selectedChapters.length > 0
+    && selectedChapters.every((chapter) => Boolean(chapter.chapterProficiency));
   const canGenerate = Boolean(
     userId
     && catalogSettled
@@ -239,8 +238,7 @@ export default function PlanningHome() {
               </legend>
               <div className={styles.chapterProficiencyList}>
                 {selectedChapters.map((chapter) => {
-                  const choice = draft.chapterChoices.find((item) => item.chapter === chapter.value);
-                  const selectedOption = PLANNING_PROFICIENCY_OPTIONS.find((option) => option.value === choice?.chapterProficiency);
+                  const selectedOption = PLANNING_PROFICIENCY_OPTIONS.find((option) => option.value === chapter.chapterProficiency);
                   return (
                     <label key={chapter.value} className={styles.chapterProficiencyRow}>
                       <span>
@@ -248,7 +246,7 @@ export default function PlanningHome() {
                         <small>{selectedOption?.description || "Choose the closest starting point."}</small>
                       </span>
                       <select
-                        value={choice?.chapterProficiency || ""}
+                        value={chapter.chapterProficiency}
                         required
                         aria-label={`How well do you know ${chapter.label}?`}
                         onChange={(event) => {
