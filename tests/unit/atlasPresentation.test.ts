@@ -63,6 +63,13 @@ describe("Atlas presentation", () => {
     expect(atlasPixelRatio(418, 800, 3, 8192, { ...quality, moving: false })).toBe(3);
   });
 
+  it("starts wide cinematics below native fill cost and restores the native buffer", () => {
+    const quality = { software: false, compact: false, moving: true, motionScale: 1 };
+    expect(atlasPixelRatio(1920, 872, 1, 8192, quality)).toBeCloseTo(.81);
+    expect(atlasPixelRatio(1280, 720, 1, 8192, quality)).toBe(1);
+    expect(atlasPixelRatio(1920, 872, 1, 8192, { ...quality, moving: false })).toBe(1);
+  });
+
   it("reduces motion resolution after sustained slow frames and gradually restores it", () => {
     const quality = { level: 0, slowFrames: 0, stableFrames: 0 };
     for (let frame = 0; frame < 7; frame++) sampleAtlasMotion(quality, 28);

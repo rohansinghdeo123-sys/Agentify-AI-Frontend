@@ -93,8 +93,10 @@ export function atlasPixelRatio(
   quality: { software: boolean; compact: boolean; moving: boolean; motionScale: number },
 ) {
   const { software, compact, moving, motionScale } = quality;
+  // Keep moving WebGL pixels close to 720p. The photographic sky and
+  // interface are composited independently at the device's full resolution.
   const budget = software ? (moving ? 190_000 : 560_000)
-    : compact ? (moving ? 1_100_000 * motionScale : 5_900_000)
-      : (moving ? 1_800_000 * motionScale : 9_000_000);
+    : moving ? 1_100_000 * motionScale
+      : compact ? 5_900_000 : 9_000_000;
   return Math.min(deviceRatio, maxBufferSide / Math.max(width, height), Math.sqrt(budget / (width * height)));
 }
