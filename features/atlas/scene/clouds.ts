@@ -5,8 +5,8 @@ type CloudShape = "ridge" | "crown" | "veil";
 type CloudBank = [shape: CloudShape, position: Point, width: number, height: number, opacity: number];
 
 const CLOUD_LIGHT = {
-  day: { valley: 0xf6f9ff, upper: 0xfffaf1, density: 1.53 },
-  night: { valley: 0xe9f4ff, upper: 0xafcbd9, density: 1.64 },
+  day: { valley: 0xf2faff, upper: 0xfff4de, density: 1.62 },
+  night: { valley: 0xe8f7ff, upper: 0xc1dcea, density: 1.74 },
 };
 
 function lightCloud(material: T.SpriteMaterial, opacity: number, upper: boolean, daylight: boolean, entrance: number) {
@@ -14,6 +14,23 @@ function lightCloud(material: T.SpriteMaterial, opacity: number, upper: boolean,
   material.color.setHex(upper ? light.upper : light.valley);
   material.opacity = (1 - Math.pow(1 - opacity, light.density)) * T.MathUtils.smootherstep(entrance,
     upper ? 0 : .12, upper ? .72 : 1);
+}
+
+function animateVapor(material: T.SpriteMaterial, time: { value: number }) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.atlasVaporTime = time;
+    shader.fragmentShader = "uniform float atlasVaporTime;\n" + shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      `
+        #ifdef USE_MAP
+          vec2 wave = vec2(vMapUv.y * 9.2, vMapUv.x * 7.5);
+          vec2 flow = sin(wave + vec2(.62, -.43) * atlasVaporTime);
+          vec2 uv = vMapUv + flow * vec2(.028, .020) * sin(vMapUv * 3.141593);
+          diffuseColor *= texture2D(map, uv);
+        #endif
+      `,
+    );
+  };
 }
 
 // The upper banks have their own distant lighting. Applying the valley fog
@@ -162,10 +179,16 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
   const lowClouds = cloudDeck(group);
   const wide = new T.Group();
   const portrait = new T.Group();
-  group.add(wide, portrait);
+  const wake = new T.Group();
+  wake.name = "Cloud wake around the rising book";
+  wake.visible = false;
+  group.add(wide, portrait, wake);
   portrait.visible = false;
   let daylight = false;
   let entrance = 1;
+  const passage = new T.Vector3();
+  let passageStrength = 0;
+  let passageChanged = false;
 
   // The shared maps bake optical depth and sunlight scattering through a
   // turbulent 3D density field. Spatially separated cards preserve parallax
@@ -217,8 +240,17 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
     const phase = index * 1.83;
     const amplitude = .17 + (index % 4) * .095;
     return { sprite, x: sprite.position.x - amplitude * Math.sin(phase), phase, amplitude,
-      y: sprite.position.y, speed: .12 + (index % 6) * .028 };
+      y: sprite.position.y, z: sprite.position.z, speed: .12 + (index % 6) * .028 };
   });
+  const wakeBanks = ([-1, 1] as const).flatMap((side) => {
+    const skirt = place(["crown", [0, 0, 0], 11, 4.8, .74], wake);
+    const edge = place(["veil", [0, 0, 0], 9, 2.3, .56], wake);
+    animateVapor(skirt.material, lowClouds.time);
+    animateVapor(edge.material, lowClouds.time);
+    return [{ sprite: skirt, side, depth: -.9, width: 11, height: 4.8, opacity: .74 },
+      { sprite: edge, side, depth: 2.45, width: 9, height: 2.3, opacity: .56 }];
+  });
+  const waterfallMist: { sprite: T.Sprite; x: number; y: number; drift: number; opacity: number }[] = [];
 
   function updateLighting() {
     for (const { sprites } of Object.values(maps)) {
@@ -232,6 +264,7 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
       daylight = light;
       lowClouds.daylight.value = Number(light);
       updateLighting();
+      passageChanged = true;
     },
     setCloudEntrance(progress: number) {
       if (entrance === progress) return;
@@ -239,23 +272,73 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
       lowClouds.deck.visible = progress > .08;
       lowClouds.entrance.value = T.MathUtils.smootherstep(progress, .08, .85);
       updateLighting();
+      passageChanged = true;
     },
     setCloudPortrait(narrow: boolean) {
       wide.visible = !narrow;
       portrait.visible = narrow;
       lowClouds.deck.position.y = narrow ? -6.85 : -5.4;
+      passageChanged = true;
+    },
+    setBookPassage(center: T.Vector3 | null, strength: number) {
+      const next = center ? T.MathUtils.clamp(strength, 0, 1) : 0;
+      if (next === passageStrength && (!next || !center || passage.distanceToSquared(center) < .0001)) return;
+      if (center) passage.copy(center);
+      passageStrength = next;
+      passageChanged = true;
     },
     moveClouds(time: number) {
-      if (lowClouds.time.value === time) return;
+      if (!passageChanged && lowClouds.time.value === time) return;
+      passageChanged = false;
       lowClouds.time.value = time;
-      for (const { sprite, x, y, phase, amplitude, speed } of drifting) {
-        sprite.position.x = x + 1.7 * amplitude * Math.sin(phase + time * speed);
-        sprite.position.y = y + .09 * Math.sin(time * speed * .65 + phase) - (1 - entrance) * .6;
+      for (const { sprite, x, y, z, phase, amplitude, speed } of drifting) {
+        if (!sprite.parent?.visible) continue;
+        const wave = phase + time * speed;
+        let push = 0;
+        let side = 1;
+        if (passageStrength && z > -7) {
+          const dx = x - passage.x;
+          const dy = (y - passage.y) * 1.5;
+          const dz = z - passage.z;
+          push = passageStrength * (1 - T.MathUtils.smoothstep(dx * dx + dy * dy + dz * dz, 10, 185));
+          side = dx < 0 ? -1 : 1;
+        }
+        sprite.position.set(
+          x + 1.7 * amplitude * Math.sin(wave) + push * side * 3.8,
+          y + .17 * Math.sin(wave * .65) - (1 - entrance) * .6 - push * .52,
+          z + amplitude * .6 * Math.cos(wave * .72) + push * .7,
+        );
+      }
+      wake.visible = passageStrength > .003;
+      if (wake.visible) {
+        for (const { sprite, side, depth, width, height, opacity } of wakeBanks) {
+          const spread = 1 - passageStrength;
+          const drift = Math.sin(time * .82 + side) * .32;
+          sprite.position.set(
+            passage.x + side * (4.15 + spread * 3.6 + drift),
+            passage.y - (depth > 0 ? 3.7 : 1.85) - spread * 1.25,
+            passage.z + depth + spread,
+          );
+          sprite.scale.set(width * (1 + spread * .28), height, 1);
+          lightCloud(sprite.material, opacity, false, daylight, entrance);
+          sprite.material.opacity *= passageStrength;
+        }
+      }
+      for (const { sprite, x, y, drift, opacity } of waterfallMist) {
+        if (!sprite.parent?.visible) continue;
+        const wave = time * 1.58 + x;
+        sprite.position.x = x + drift * Math.sin(wave);
+        sprite.position.y = y + .11 * Math.sin(wave * .73);
+        lightCloud(sprite.material, opacity, false, daylight, entrance);
+        sprite.material.opacity *= .85 + .15 * Math.sin(wave * .58);
       }
     },
     mist(parent: T.Object3D, [x, y, z]: Point, width: number) {
-      place(["veil", [x, y, z], width * 2.6, .73, .39], parent);
-      place(["crown", [x + width * .22, y - .28, z + .26], width * 3.5, .97, .28], parent);
+      const spray = place(["veil", [x, y, z], width * 2.6, .73, .39], parent);
+      const vapor = place(["crown", [x + width * .22, y - .28, z + .26], width * 3.5, .97, .28], parent);
+      if (!compact) animateVapor(spray.material, lowClouds.time);
+      waterfallMist.push({ sprite: spray, x, y, drift: width * .12, opacity: .39 },
+        { sprite: vapor, x: vapor.position.x, y: vapor.position.y, drift: width * .17, opacity: .28 });
     },
   };
 }

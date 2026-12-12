@@ -163,121 +163,171 @@ test("a returning email user can request a reset and sign in", async ({ page, is
 });
 
 test.describe("login book handoff", () => {
-  test("the closed book lifts on Login while the dashboard and artwork are delayed", async ({ page }) => {
+  function emailSubmit(page: Page) {
+    return page.getByRole("region", { name: "Sign in with email", exact: true })
+      .getByRole("button", { name: "Sign in", exact: true });
+  }
+
+  async function enterEmailCredentials(page: Page) {
+    await page.getByRole("button", { name: "Sign in with email" }).click();
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+  }
+
+  test("the cloud bridge appears on Login while the dashboard and artwork are delayed", async ({ page }) => {
     await mockEmailAccount(page, true);
-    await page.route(/\/atlas\/(?:arrival-cloudscape|cloud-veil|entry-book-stage-[^.]+)\.webp/, (route) => route.abort());
+    await page.route(/\/atlas\/(?:arrival-cloudscape|cloud-veil)\.webp/, (route) => route.abort());
     let allowDashboard!: () => void;
     const dashboardGate = new Promise<void>((resolve) => { allowDashboard = resolve; });
-    await page.addInitScript(() => {
-      const observer = new MutationObserver(() => {
-        const book = document.querySelector<HTMLElement>('[data-book-handoff="departing"]');
-        if (!book) return;
-        observer.disconnect();
-        const first = book.getBoundingClientRect();
-        function sample() {
-          if (!book?.isConnected || location.pathname !== "/login") return;
-          const rect = book.getBoundingClientRect();
-          if (Math.hypot(rect.left - first.left, rect.top - first.top) > 34) {
-            document.documentElement.dataset.testLiftedBeforeNavigation = "true";
-            return;
-          }
-          requestAnimationFrame(sample);
-        }
-        requestAnimationFrame(sample);
-      });
-      observer.observe(document, { subtree: true, childList: true });
-    });
     await page.route((url) => url.pathname === "/dashboard" && url.searchParams.has("_rsc"), async (route) => {
       await dashboardGate;
       await route.continue();
     });
-    await page.goto("/login");
-    await page.getByRole("button", { name: "Sign in with email" }).click();
-    await page.getByLabel("Email address").fill(email);
-    await page.getByLabel("Password", { exact: true }).fill(password);
-    const submit = page.getByRole("region", { name: "Sign in with email", exact: true })
-      .getByRole("button", { name: "Sign in", exact: true });
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await enterEmailCredentials(page);
+
+    const bridge = page.locator('body > [data-atlas-arrival]');
+    const skip = bridge.getByRole("button", { name: "Skip intro" });
     try {
-      await submit.click();
-      await expect(page.locator("html")).toHaveAttribute("data-test-lifted-before-navigation", "true");
+      await emailSubmit(page).click();
+      await expect(bridge).toHaveAttribute("data-atlas-arrival", "clouds");
+      await expect(skip).toBeVisible();
       await expect(page).toHaveURL(/\/login$/);
+      await expect(bridge.locator("canvas")).toHaveCount(0);
+      await expect(page.locator("[data-login-book-stage]")).toHaveAttribute("inert", "");
+      await skip.click();
+      await expect(bridge).toHaveCount(0);
     } finally {
       allowDashboard();
     }
+
     await expect(page).toHaveURL(/\/dashboard$/);
     const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
-    const skip = page.getByRole("button", { name: "Skip intro" });
-    await expect(skip).toHaveCount(1);
-    await skip.click();
-    await expect(page.locator("[data-atlas-arrival]")).toHaveCount(0);
     await expect(atlas.getByRole("button", { name: "Preview Planning" })).toBeVisible();
+    await expect(bridge).toHaveCount(0);
   });
 
-  test("the same book travels from Login, opens, and hands off to the live Atlas", async ({ page, isMobile }, testInfo) => {
-    test.setTimeout(120_000);
-    await mockEmailAccount(page, true);
-    const theme = isMobile ? "dark" : "light";
-    await page.addInitScript((value) => {
-      localStorage.setItem("agentify-theme", value);
-      let original: HTMLElement | undefined;
-      const phases: string[] = [];
-      new MutationObserver((records) => {
-        for (const record of records) {
-          const element = record.type === "attributes" ? record.target
-            : Array.from(record.addedNodes).find((node) => node instanceof HTMLElement && node.dataset.atlasArrival);
-          if (!(element instanceof HTMLElement)) continue;
-          const book = element.matches("[data-book-handoff]") ? element : element.querySelector<HTMLElement>("[data-book-handoff]");
-          const phase = book?.dataset.bookHandoff;
-          if (!book || !phase) continue;
-          const root = document.documentElement;
-          original ??= book;
-          if (book !== original) root.dataset.testBookReplaced = "true";
-          if (!phases.includes(phase)) {
-            phases.push(phase);
-            root.dataset.testBookStages = phases.join(",");
-          }
+  for (const theme of ["light", "dark"] as const) {
+    test("email sign-in reveals one continuous Atlas scene in " + theme, async ({ page, isMobile }, testInfo) => {
+      test.setTimeout(150_000);
+      const account = await mockEmailAccount(page, true);
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      page.on("console", (message) => {
+        if (message.type() === "error" && /THREE\.|WebGL/.test(message.text())) errors.push(message.text());
+      });
+      await page.evaluate((value) => localStorage.setItem("agentify-theme", value), theme);
+
+      await page.addInitScript(() => {
+        const bridgePhases = new Set<string>();
+        const atlasPhases = new Set<string>();
+        const markerPhases = new Set<string>();
+        const frameGaps: number[] = [];
+        let sceneCanvas: HTMLCanvasElement | null = null;
+        let startedSampling = false;
+        let lastFrame = 0;
+
+        function sampleFrame(time: number) {
+          if (!document.querySelector("[data-atlas-cinematic]")) return;
+          if (lastFrame) frameGaps.push(time - lastFrame);
+          lastFrame = time;
+          requestAnimationFrame(sampleFrame);
         }
-      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-book-handoff"] });
-    }, theme);
-    await page.goto("/login");
-    await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const book = page.locator("[data-login-atlas-book]:visible");
-    await expect(book).toBeVisible();
-    await expect(book).toHaveCSS("pointer-events", "none");
-    await expect(book).toHaveCSS("background-image", new RegExp(`entry-book-cover-${theme}\\.webp`));
-    const bookRect = (await book.boundingBox())!;
-    const form = page.locator('[data-auth-mode="signin"]:visible');
-    const formRect = (await form.boundingBox())!;
-    expect(formRect.y - bookRect.y).toBeGreaterThan(bookRect.height * (isMobile ? .65 : 0));
-    expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + (isMobile ? 70 : 125));
-    expect(bookRect.x).toBeGreaterThan(formRect.x);
-    expect(bookRect.x).toBeLessThan(formRect.x + formRect.width);
-    expect(bookRect.x + bookRect.width - formRect.x - formRect.width).toBeGreaterThan(isMobile ? 34 : 95);
-    if (!isMobile) expect(bookRect.x - formRect.x).toBeGreaterThan(200);
-    expect(await form.evaluate((element) => {
-      const { left, top, width } = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(left + width / 2, top + 40));
-    })).toBe(true);
-    expect(bookRect.height).toBeGreaterThan(bookRect.width);
-    await page.screenshot({ path: testInfo.outputPath(`entry-book-${theme}.png`), fullPage: true, animations: "disabled" });
 
-    await page.getByRole("button", { name: "Sign in with email" }).click();
-    await page.getByLabel("Email address").fill(email);
-    await page.getByLabel("Password", { exact: true }).fill(password);
-    await page.getByRole("region", { name: "Sign in with email", exact: true })
-      .getByRole("button", { name: "Sign in", exact: true }).click();
+        const observer = new MutationObserver((changes) => {
+          const root = document.documentElement;
+          const bridge = document.querySelector<HTMLElement>("body > [data-atlas-arrival]");
+          const phase = document.querySelector<HTMLElement>("[data-atlas-cinematic]")?.dataset.atlasCinematic;
+          const canvases = document.querySelectorAll<HTMLCanvasElement>('[aria-labelledby="learning-journey-title"] canvas');
+          if (bridge?.dataset.atlasArrival) bridgePhases.add(bridge.dataset.atlasArrival);
+          if (phase) {
+            atlasPhases.add(phase);
+            if (!startedSampling) {
+              startedSampling = true;
+              requestAnimationFrame(sampleFrame);
+            }
+          }
+          if (canvases.length > 0) {
+            sceneCanvas ??= canvases[0];
+            if (canvases.length !== 1 || canvases[0] !== sceneCanvas) root.dataset.testAtlasCanvasReplaced = "true";
+          }
+          for (const change of changes) {
+            if (change.attributeName !== "data-intro-stage" || !(change.target instanceof HTMLElement)) continue;
+            const { mode, introStage } = change.target.dataset;
+            if (mode && introStage && introStage !== "waiting") markerPhases.add(mode + ":" + introStage);
+          }
+          root.dataset.testBookBridge = [...bridgePhases].join(",");
+          root.dataset.testBookStages = [...atlasPhases].join(",");
+          root.dataset.testBookMarkers = [...markerPhases].join(",");
+          if (!phase && frameGaps.length) root.dataset.testBookFrameGaps = JSON.stringify(frameGaps);
+        });
+        observer.observe(document, {
+          subtree: true, childList: true, attributes: true,
+          attributeFilter: ["data-atlas-arrival", "data-atlas-cinematic", "data-intro-stage"],
+        });
+      });
 
-    await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.locator("html")).toHaveAttribute("data-test-book-stages", "departing,settled,opening,open");
-    const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
-    await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
-    if (isMobile) {
-      const viewport = page.viewportSize()!;
-      await page.setViewportSize({ width: viewport.width, height: viewport.height - 48 });
-    }
-    await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
-    await expect(page.locator("html")).not.toHaveAttribute("data-test-book-replaced", "true");
-    await atlas.getByRole("button", { name: "Skip intro" }).click();
-    await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible();
-  });
+      await page.goto("/login", { waitUntil: "domcontentloaded" });
+      const root = page.locator("html");
+      await expect(root).toHaveAttribute("data-theme", theme);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const book = page.locator("[data-login-atlas-book]:visible");
+      const form = page.locator('[data-auth-mode="signin"]:visible');
+      await expect(book).toBeVisible();
+      await expect(book).toHaveCSS("pointer-events", "none");
+      await expect(book).toHaveCSS("background-image", /^url\(/);
+      await expect(form).toBeVisible();
+      const bookRect = (await book.boundingBox())!;
+      const formRect = (await form.boundingBox())!;
+      expect(bookRect.height).toBeGreaterThan(bookRect.width);
+      expect(bookRect.x).toBeGreaterThan(formRect.x);
+      expect(bookRect.x).toBeLessThan(formRect.x + formRect.width - 8);
+      expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + (isMobile ? 35 : 80));
+      expect(bookRect.x + bookRect.width).toBeGreaterThan(formRect.x + formRect.width + (isMobile ? 18 : 45));
+      await page.getByRole("button", { name: "Sign in with email" }).click({ trial: true });
+      await page.screenshot({ path: testInfo.outputPath("entry-book-" + theme + ".png"), fullPage: true, animations: "disabled" });
+
+      await enterEmailCredentials(page);
+      await emailSubmit(page).click();
+
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await expect.poll(() => account.profileRequests.length).toBeGreaterThan(0);
+      const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
+      const canvas = atlas.locator("canvas");
+      await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
+      await expect(canvas).toBeVisible();
+      await expect(root).toHaveAttribute("data-theme", theme);
+      await expect(root).toHaveAttribute("data-test-book-bridge", "clouds,clearing");
+      await expect(page.locator("[data-atlas-arrival]")).toHaveCount(0);
+      await expect(root).not.toHaveAttribute("data-test-atlas-canvas-replaced", "true");
+      if (isMobile) {
+        const viewport = page.viewportSize()!;
+        await page.setViewportSize({ width: viewport.width, height: viewport.height - 36 });
+      }
+      await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible({ timeout: 65_000 });
+      await expect(root).toHaveAttribute("data-test-book-stages", "rise,settle,opening,mountains,world,markers");
+      await expect(root).toHaveAttribute("data-test-book-markers",
+        "planning:traveling,planning:landed,study:traveling,study:landed,revision:traveling,revision:landed,exam:traveling,exam:landed");
+      await expect(canvas).toHaveCount(1);
+      await expect(root).not.toHaveAttribute("data-test-atlas-canvas-replaced", "true");
+      await expect(atlas.getByRole("list", { name: "Explore the learning path" }).getByRole("button")).toHaveCount(4);
+      await page.screenshot({ path: testInfo.outputPath("atlas-" + theme + ".png"), animations: "disabled" });
+      expect(errors).toEqual([]);
+
+      const timing = await canvas.evaluate((element) => {
+        const gl = (element as HTMLCanvasElement).getContext("webgl2");
+        const debug = gl?.getExtension("WEBGL_debug_renderer_info");
+        const renderer = debug ? gl?.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER);
+        const gaps = JSON.parse(document.documentElement.dataset.testBookFrameGaps ?? "[]") as number[];
+        gaps.sort((left, right) => left - right);
+        return {
+          renderer,
+          samples: gaps.length,
+          medianFrameMs: gaps[Math.floor(gaps.length * .5)],
+          p95FrameMs: gaps[Math.floor(gaps.length * .95)],
+        };
+      });
+      await testInfo.attach("cinematic-frame-timing", { body: JSON.stringify(timing, null, 2), contentType: "application/json" });
+    });
+  }
 });

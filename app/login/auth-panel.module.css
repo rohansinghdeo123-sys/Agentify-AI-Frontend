@@ -292,8 +292,6 @@
   translate: 0 5px;
 }
 
-.stage[data-book-exit] .book { visibility: hidden; }
-
 .bookScene {
   position: absolute;
   inset: 0;
@@ -302,18 +300,37 @@
 }
 
 .book {
+  --book-art: url('/atlas/entry-book-cover-light.webp');
   position: absolute;
   inset: 0 clamp(0rem, 1.1cqw, .6rem) auto auto;
   width: clamp(12rem, 70cqw, 25rem);
-  aspect-ratio: 276 / 376;
-  background: url('/atlas/entry-book-cover-light.webp') center / 100% 100% no-repeat;
-  filter: drop-shadow(0 20px 19px #12404938);
+  aspect-ratio: 1074 / 1263;
+  background: var(--book-art) center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px #12343233) drop-shadow(0 18px 21px #12404943);
+}
+
+.book::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(119deg, transparent 22%, #ffecac40 41%, transparent 65%);
+  mask: var(--book-art) center / contain no-repeat;
+  opacity: 0;
+  animation: book-cover-light 1400ms 320ms ease-in-out both;
+}
+
+@keyframes book-cover-light {
+  0%, 100% { opacity: 0; }
+  45% { opacity: .52; }
 }
 
 :global([data-theme="dark"]) .book {
-  background-image: url('/atlas/entry-book-cover-dark.webp');
-  filter: drop-shadow(0 19px 26px #0008);
+  --book-art: url('/atlas/entry-book-cover-dark.webp');
+  filter: drop-shadow(0 3px 2px #0005) drop-shadow(0 21px 26px #0008);
 }
+
+:global(html[data-motion="reduced"]) .book::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .book::after { animation: none; } }
 
 @media (min-width: 768px) and (min-height: 880px) and (orientation: landscape) {
   .stage { order: 1; }
@@ -335,8 +352,8 @@
   .stage > .card { width: min(100%, clamp(30rem, 62%, 42rem)); }
 
   .book {
-    inset: calc(50% - .85rem) clamp(1rem, 7cqw, 6rem) auto auto;
-    width: calc(var(--book-height) * 276 / 376);
+    inset: calc(50% - .85rem) clamp(.25rem, 1.4cqw, 1.4rem) auto auto;
+    width: calc(var(--book-height) * 1074 / 1263);
     translate: 0 -50%;
   }
 }
@@ -376,11 +393,11 @@
 }
 
 @media (max-width: 767px) {
-  .stage { --phone-book-width: clamp(9.5rem, 47vw, 13rem); }
+  .stage { --phone-book-width: clamp(10.25rem, 50vw, 14rem); }
 
   .stage:not([data-login-confirmed]) {
     justify-items: start;
-    padding-block: calc(var(--phone-book-width) * .89) 1.1rem;
+    padding-block: calc(var(--phone-book-width) * .76) 1.1rem;
   }
 
   .stage > .card { width: calc(100% - clamp(2.25rem, 10vw, 3.1rem)); }

@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { AppIcon } from "@/components/ui/Polished";
-import { getBookHandoff } from "@/features/atlas/bookHandoff";
+import { getBookHandoff, loadAtlasScene } from "@/features/atlas/bookHandoff";
 import type { AtlasOverview, AtlasRuntime } from "@/features/atlas/scene/createAtlas";
 import type { PlanningPortfolioProgress } from "@/features/planning/contracts";
 import Link from "next/link";
@@ -98,8 +98,8 @@ export default function LearningJourney({
     function rememberIntro() {
       markJourneyIntroPlayed(introKey);
     }
-    if (entryBook && surface.current?.parentElement) {
-      entryBook.enterAtlas(surface.current.parentElement, () => {
+    if (entryBook) {
+      entryBook.enterAtlas(() => {
         skipped = true;
         rememberIntro();
         atlas.current?.finishIntro();
@@ -153,7 +153,7 @@ export default function LearningJourney({
     });
     async function loadAtlas() {
       const [{ createAtlas }, packedReflections] = await Promise.all([
-        import("@/features/atlas/scene/createAtlas"), reflect,
+        loadAtlasScene(), reflect,
       ]);
       if (cancelled || !surface.current) return;
       const runtime = createAtlas(surface.current, markers.current, (available) => {
@@ -162,7 +162,6 @@ export default function LearningJourney({
         if (!available) setPlaying(false);
         restoreFocus();
       }, {
-        entryBook: skipped ? undefined : entryBook,
         packedReflections,
         onIntroChange(playing) {
           if (cancelled) return;
@@ -243,7 +242,7 @@ export default function LearningJourney({
           else closePreview();
         }
       }}>
-      <h1 id="learning-journey-title" className={styles.title}>Your Learning <em>Journey</em></h1>
+      <h1 id="learning-journey-title" className={styles.title} tabIndex={-1}>Your Learning <em>Journey</em></h1>
       <div ref={surface} className={styles.surface} aria-hidden="true" />
       <div ref={themeShade} className={styles.themeShade} data-atlas-theme-wash aria-hidden="true" />
       {atlasPhase === "loading" && <p className={styles.loading} role="status">Loading your 3D journey…</p>}

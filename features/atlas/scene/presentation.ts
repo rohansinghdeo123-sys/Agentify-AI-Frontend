@@ -1,6 +1,7 @@
 import { DESTINATIONS } from "./layout";
 
 export const ATLAS_REVEAL_MS = 1100;
+export const ATLAS_BOOK_ENTRANCE_MS = 3180;
 const ATLAS_ARRIVAL_MS = ATLAS_REVEAL_MS + 500;
 export const ATLAS_MARKERS_MS = ATLAS_REVEAL_MS + 80;
 export const MARKER_TRAVEL_MS = 380;
@@ -14,14 +15,21 @@ function easeBetween(elapsed: number, start: number, end: number) {
   return time * time * time * (time * (time * 6 - 15) + 10);
 }
 
-export function atlasEnvironmentReveal(progress: number, bookSettled: boolean) {
-  const trigger = bookSettled ? 0 : .57;
+export function atlasBookEntrance(elapsed: number) {
+  const phase = elapsed < 1030 ? "rise" : elapsed < 1260 ? "settle"
+    : elapsed < 1530 ? "opening" : elapsed < 2120 ? "mountains" : "world";
   return {
-    clouds: bookSettled ? 1 : easeBetween(progress, 0, .22),
-    distantRidges: easeBetween(progress, trigger, .88),
-    nearRidges: easeBetween(progress, trigger + .12, 1),
-    islands: easeBetween(progress, trigger + .13, .96),
-    road: easeBetween(progress, trigger + .27, 1),
+    phase,
+    lift: easeBetween(elapsed, 120, 1260),
+    tilt: easeBetween(elapsed, 330, 1260),
+    cover: easeBetween(elapsed, 1260, 2340),
+    page: easeBetween(elapsed, 1610, 2510),
+    wake: easeBetween(elapsed, 190, 720) * (1 - easeBetween(elapsed, 1030, 1570)),
+    distantRidges: easeBetween(elapsed, 1530, 2600),
+    nearRidges: easeBetween(elapsed, 1780, 2850),
+    islands: easeBetween(elapsed, 2120, 3060),
+    road: easeBetween(elapsed, 2310, ATLAS_BOOK_ENTRANCE_MS),
+    view: easeBetween(elapsed, 2020, ATLAS_BOOK_ENTRANCE_MS),
   };
 }
 
@@ -64,7 +72,7 @@ export function sampleAtlasMotion(state: AtlasMotionQuality, frameGap: number) {
     return motionScales[state.level];
   }
 
-  state.slowFrames = frameGap > 21 ? state.slowFrames + 1 : 0;
+  state.slowFrames = frameGap > 18.75 ? state.slowFrames + 1 : 0;
   state.stableFrames = frameGap <= 18 ? state.stableFrames + 1 : 0;
   // Back off promptly under sustained load and restore detail more gradually.
   if (state.slowFrames === 4) {
@@ -86,7 +94,7 @@ export function atlasPixelRatio(
 ) {
   const { software, compact, moving, motionScale } = quality;
   const budget = software ? (moving ? 190_000 : 560_000)
-    : compact ? (moving ? 2_350_000 * motionScale : 5_900_000)
-      : (moving ? 3_450_000 * motionScale : 9_000_000);
+    : compact ? (moving ? 1_100_000 * motionScale : 5_900_000)
+      : (moving ? 1_800_000 * motionScale : 9_000_000);
   return Math.min(deviceRatio, maxBufferSide / Math.max(width, height), Math.sqrt(budget / (width * height)));
 }

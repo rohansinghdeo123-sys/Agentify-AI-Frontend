@@ -11,9 +11,9 @@ function rockShelf(parent: T.Object3D, rocky: T.Material, position: Point, size:
   const uv: number[] = [];
   const indices: number[] = [];
   const ridges = Array.from({ length: count }, () => .94 + .12 * random());
-  const stone = new T.Color(0x9b9784);
-  const vegetation = new T.Color(0x81965c);
-  const moss = new T.Color(0x5a7048);
+  const stone = new T.Color(0xa29c88);
+  const vegetation = new T.Color(0x839a61);
+  const moss = new T.Color(0x586d47);
   const tone = new T.Color();
   const angleOffset = random() * 5;
   const tilt = (random() - .5) * .29;
@@ -28,17 +28,19 @@ function rockShelf(parent: T.Object3D, rocky: T.Material, position: Point, size:
       const erosion = .64 * Math.sin(angle * 5 + angleOffset + elevation * 2.7) +
         .36 * Math.sin(angle * 11 - elevation * 5 + seed);
       const seam = .5 + .5 * Math.cos(elevation * 36 + angle * 2 + erosion * 2.5);
+      const fracture = Math.pow(.5 + .5 * Math.cos(angle * 13 + angleOffset + 1.9 * elevation), 13);
       const profile = scale * (ridges[idx] + erosion * .08) * (1 + .09 * Math.sin(angle * 3 + seed));
       const edge = layer >= layers.length - 5;
       const strata = Math.sin(angle * 2 + angleOffset) * .11 + erosion * .072;
       const height = size[1] * (elevation + scale * strata * (edge ? .23 : 1)) +
         (random() - .5) * (edge ? .03 : .065) * scale;
-      points.push(size[0] * (Math.cos(angle) * profile + elevation * tilt), height, Math.sin(angle) * size[2] * profile);
+      const cut = profile * (1 - fracture * (edge ? .02 : .075));
+      points.push(size[0] * (Math.cos(angle) * cut + elevation * tilt), height, Math.sin(angle) * size[2] * cut);
       const shade = .86 + random() * .13 + erosion * .12;
       const grass = T.MathUtils.smoothstep(elevation, -.26, .028);
       tone.copy(stone).lerp(moss, grass * .66 + seam * .13).lerp(vegetation, grass * .68);
       tone.multiplyScalar(shade * (.68 + .32 * T.MathUtils.smoothstep(elevation, -1.1, -.24)) *
-        (.83 + .17 * seam));
+        (.82 + .18 * seam) * (1 - fracture * .13));
       colors.push(tone.r, tone.g, tone.b);
       uv.push(i / count * (size[0] * .82 + 1), elevation * Math.max(1.15, size[1] * .72));
       if (layer && i) {
@@ -67,6 +69,36 @@ function shelfSurface(shelf: T.Mesh, x: number, z: number, ray: T.Raycaster): Po
 }
 
 type Foliage = { center: T.Vector3; scale: T.Vector3; color: T.Color; rotation: number };
+type Boulder = { anchor: Point; radius: number; rotation: number };
+
+function scatterBoulders(parent: T.Object3D, rocky: T.Material, stones: Boulder[]) {
+  const geometry = new T.IcosahedronGeometry(1, 1);
+  const positions = geometry.getAttribute("position");
+  const colors: number[] = [];
+  const face = new T.Color(0x989180);
+  const moss = new T.Color(0x738451);
+  const tone = new T.Color();
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
+    const fracture = .89 + .18 * Math.sin(x * 7.3 + z * 6.2 - y * 4.1) * Math.cos(z * 3.8 + y * 5.1);
+    positions.setXYZ(i, x * fracture, y * fracture, z * fracture);
+    tone.copy(face).lerp(moss, T.MathUtils.smoothstep(y, .22, .9));
+    colors.push(tone.r, tone.g, tone.b);
+  }
+  geometry.computeVertexNormals();
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  const instances = new T.InstancedMesh(geometry, rocky, stones.length);
+  const transform = new T.Object3D();
+  stones.forEach(({ anchor, radius, rotation }, index) => {
+    transform.position.set(anchor[0], anchor[1] + radius * .18, anchor[2]);
+    transform.rotation.set(rotation * .28, rotation, rotation * .17);
+    transform.scale.set(radius * 1.20, radius * .69, radius * .85);
+    transform.updateMatrix();
+    instances.setMatrixAt(index, transform.matrix);
+  });
+  instances.name = "Moss-covered cliff stones";
+  parent.add(instances);
+}
 
 function tree(parent: T.Object3D, p: Palette, foliage: Foliage[], origin: Point, size: number, seed: number, pink = false) {
   const rng = randomFor(seed);
@@ -89,6 +121,13 @@ function tree(parent: T.Object3D, p: Palette, foliage: Foliage[], origin: Point,
   };
   rod(parent, p.trunk, root.clone().add(new T.Vector3(0, -.046 * size, 0)), bend, .095 * size, .058 * size);
   rod(parent, p.trunk, bend, crown, .058 * size, .021 * size);
+  if (size > .72 && seed % 2 === 0) {
+    for (let i = 0; i < 3; i++) {
+      const direction = angle + i * 2.0944;
+      const toe = root.clone().add(new T.Vector3(Math.cos(direction) * size * .22, -.038, Math.sin(direction) * size * .22));
+      rod(parent, p.trunk, root.clone().add(new T.Vector3(0, .16 * size, 0)), toe, .052 * size, .014 * size);
+    }
+  }
   foliageLobe(crown, tall ? .33 : .57, tall ? .34 : .33, angle, 1);
   for (let i = 0; i < 5; i++) {
     const direction = angle + i * 2.39996 + (rng() - .5) * .52;
@@ -145,7 +184,7 @@ function outerLeaves(compact: boolean) {
   return geometry;
 }
 
-function plant(parent: T.Object3D, items: Foliage[], compact: boolean) {
+function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: { value: number }) {
   const geometry = new T.IcosahedronGeometry(1, compact ? 2 : 3);
   const positions = geometry.getAttribute("position");
   const colors: number[] = [];
@@ -172,16 +211,31 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean) {
   const wind = { value: 0 };
   foliageMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.atlasWind = wind;
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float atlasWind;");
+    shader.uniforms.atlasTerrainReveal = reveal;
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", `
+      #include <common>
+      uniform float atlasWind;
+      uniform float atlasTerrainReveal;
+      varying float atlasLeafLight;
+    `);
     shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `
       #include <begin_vertex>
+      atlasLeafLight = 0.;
       #ifdef USE_INSTANCING
-        float phase = dot(instanceMatrix[3].xz, vec2(.31, .24));
-        float canopyTip = smoothstep(-.72, .9, position.y);
-        transformed.x += canopyTip * (.105 * sin(atlasWind * 1.46 + phase) + .037 * sin(atlasWind * 3.1 + phase));
-        transformed.z += canopyTip * .055 * sin(atlasWind * 1.16 + phase);
+        float phase = dot(instanceMatrix[3].xz, vec2(.51, -.33));
+        float canopyTip = smoothstep(-.68, .96, position.y);
+        float gust = sin(atlasWind * 1.42 + phase);
+        float breeze = 1. + .60 * sin(3.14159 * atlasTerrainReveal);
+        transformed.x += canopyTip * breeze * (.121 * gust + .032 * sin(atlasWind * 2.92 + phase + position.z * 4.));
+        transformed.z += canopyTip * breeze * .056 * sin(atlasWind * 1.12 + phase);
+        atlasLeafLight = canopyTip * (.5 + .5 * gust);
       #endif
     `);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float atlasLeafLight;")
+      .replace("#include <color_fragment>", `
+        #include <color_fragment>
+        diffuseColor.rgb *= mix(vec3(.91, .96, .96), vec3(1.12, 1.07, 1.01), atlasLeafLight);
+      `);
   };
   const canopy = new T.InstancedMesh(geometry, foliageMaterial, items.length);
   const leaves = new T.InstancedMesh(outerLeaves(compact), foliageMaterial, items.length);
@@ -207,7 +261,18 @@ export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylig
   const rough = new T.MeshStandardMaterial({
     color: 0xffffff, vertexColors: true, side: T.DoubleSide, roughness: .98,
   });
+  const reveal = { value: 1 };
+  rough.onBeforeCompile = (shader) => {
+    shader.uniforms.atlasTerrainReveal = reveal;
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float atlasTerrainReveal;")
+      .replace("#include <emissivemap_fragment>", `
+        #include <emissivemap_fragment>
+        float settling = sin(3.14159 * atlasTerrainReveal);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(.34, .23, .11) * settling * settling;
+      `);
+  };
   const crowns: Foliage[] = [];
+  const boulders: Boulder[] = [];
   const groundRay = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
   const rings: [Point, Point][] = [
     [[2.7, 1.02, 5.1], [2, 2.3, 2.25]],
@@ -241,6 +306,15 @@ export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylig
         rotation: angle,
       });
     }
+    for (let i = 0; i < (compact ? 5 : 9); i++) {
+      const angle = i * 2.39996 + rng() * .51;
+      const radius = .79 + rng() * .10;
+      boulders.push({
+        anchor: shelfSurface(shelf, x + Math.cos(angle) * rx * radius, z + Math.sin(angle) * rz * radius, groundRay),
+        radius: .13 + rng() * .23,
+        rotation: rng() * Math.PI * 2,
+      });
+    }
   });
 
   for (const [i, [x, y, z, size]] of [
@@ -251,6 +325,11 @@ export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylig
     shelf.updateMatrixWorld();
     tree(group, p, crowns, shelfSurface(shelf, x, z, groundRay), size * .77, 258 + i);
   }
-  const wind = plant(group, crowns, compact);
-  return { group, rock: rough, wind, ...waterfalls(group, compact, daylight) };
+  scatterBoulders(group, rough, boulders);
+  const wind = plant(group, crowns, compact, reveal);
+  return {
+    group, rock: rough, wind,
+    setReveal(progress: number) { reveal.value = progress; },
+    ...waterfalls(group, compact, daylight),
+  };
 }

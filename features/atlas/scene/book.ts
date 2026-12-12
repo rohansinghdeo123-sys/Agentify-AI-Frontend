@@ -1,37 +1,61 @@
 import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { mesh, randomFor, type Palette } from "./primitives";
 
 const WIDTH = 7.45;
 const DEPTH = 5.55;
+const BOARD_DEPTH = .46;
+const LEFT_PAPER_TOP = .535;
+const RIGHT_PAPER_TOP = .57;
+const HINGE_LIFT = LEFT_PAPER_TOP + RIGHT_PAPER_TOP + .018;
 const base = new T.Vector3(-.8, -.52, 8.24);
 
-function pagePoint(side: number, u: number, v: number, level: number, extra = 0) {
+/** Center of the closed volume in book-local coordinates, including its spine. */
+export const CLOSED_BOOK_CENTER = new T.Vector3(3.85, .56, 0);
+
+function pagePoint(side: number, u: number, v: number, level: number, extra: number, open: boolean) {
   const wave = Math.sin(v * Math.PI * 3.4 + side) * .052;
   const x = side * (.09 + (WIDTH + extra + wave) * u);
-  const z = (v - .5) * (DEPTH + extra) + .23 * Math.sin(Math.PI * u);
+  const z = (v - .5) * (DEPTH + extra) + (open ? .23 : .025) * Math.sin(Math.PI * u);
+  if (!open) return new T.Vector3(x, level + .018 * Math.sin(Math.PI * u) * Math.sin(v * Math.PI), z);
   const curl = 1.36 * (1 - Math.exp(-u * 7.4)) * Math.pow(1 - u, 1.13) + .17 * u;
   const curlBack = Math.sin(u * Math.PI) * (.22 * Math.sin(v * Math.PI) + .085 * Math.cos((v - .12) * Math.PI));
   return new T.Vector3(x, level + curl + curlBack, z);
 }
 
-function sheet(side: number, level: number, extra = 0, shaded = false) {
-  const geometry = new T.PlaneGeometry(1, 1, 40, 14);
-  geometry.rotateX(-Math.PI / 2);
+function shapeSurface(geometry: T.BufferGeometry, pointAt: (u: number, v: number, open: boolean) => T.Vector3) {
   const position = geometry.getAttribute("position");
   const uv = geometry.getAttribute("uv");
-  const colors: number[] = [];
+  const closed = geometry.clone();
+  const flat = closed.getAttribute("position");
   for (let i = 0; i < position.count; i++) {
-    const u = side > 0 ? uv.getX(i) : 1 - uv.getX(i);
-    const point = pagePoint(side, u, 1 - uv.getY(i), level, extra);
-    position.setXYZ(i, point.x, point.y, point.z);
-    if (shaded) {
-      const spine = T.MathUtils.smoothstep(u, 0, .24);
-      const rim = T.MathUtils.smoothstep(u, .86, 1);
-      colors.push(.65 + .35 * spine - .15 * rim, .52 + .48 * spine - .19 * rim, .38 + .62 * spine - .23 * rim);
-    }
+    const u = uv.getX(i), v = uv.getY(i);
+    const openPoint = pointAt(u, v, true);
+    const closedPoint = pointAt(u, v, false);
+    position.setXYZ(i, openPoint.x, openPoint.y, openPoint.z);
+    flat.setXYZ(i, closedPoint.x, closedPoint.y, closedPoint.z);
   }
-  if (shaded) geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
+  closed.computeVertexNormals();
+  geometry.morphAttributes.position = [flat];
+  geometry.morphAttributes.normal = [closed.getAttribute("normal")];
+  closed.dispose();
+  return geometry;
+}
+
+function sheet(side: number, level: number, extra: number, shaded: boolean, detailed: boolean) {
+  const grid = new T.PlaneGeometry(1, 1, detailed ? 40 : 24, detailed ? 14 : 8);
+  const geometry = shapeSurface(grid, (u, v, open) => pagePoint(side, side > 0 ? u : 1 - u, 1 - v, level, extra, open));
+  if (!shaded) return geometry;
+  const colors: number[] = [];
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) {
+    const u = side > 0 ? uv.getX(i) : 1 - uv.getX(i);
+    const spine = T.MathUtils.smoothstep(u, 0, .24);
+    const rim = T.MathUtils.smoothstep(u, .86, 1);
+    colors.push(.69 + .31 * spine - .13 * rim, .57 + .43 * spine - .17 * rim, .46 + .54 * spine - .21 * rim);
+  }
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   return geometry;
 }
 
@@ -115,46 +139,74 @@ function pageEdges() {
   return texture;
 }
 
-function edge(side: number, type: "front" | "back" | "outside", low: number, high: number, extra = 0) {
-  const geometry = new T.PlaneGeometry(1, 1, 48, 1);
-  const position = geometry.getAttribute("position");
-  const uv = geometry.getAttribute("uv");
-  for (let i = 0; i < position.count; i++) {
-    const t = uv.getX(i);
-    const level = low + (high - low) * uv.getY(i);
-    const point = pagePoint(side, type === "outside" ? 1 : t, type === "outside" ? t : Number(type === "front"), level, extra);
-    position.setXYZ(i, point.x, point.y, point.z);
-  }
-  geometry.computeVertexNormals();
+function edges(side: number, low: number, high: number, extra: number, detailed: boolean, bevel = 0) {
+  return (["front", "back", "outside", "inside"] as const).map((edge) => {
+    const grid = new T.PlaneGeometry(1, 1, detailed ? 40 : 24, bevel ? 4 : 1);
+    return shapeSurface(grid, (u, v, open) => {
+      const sideEdge = edge === "outside" || edge === "inside";
+      const depth = extra + bevel * Math.sin(Math.PI * v);
+      return pagePoint(side, sideEdge ? Number(edge === "outside") : u,
+        sideEdge ? u : Number(edge === "front"), T.MathUtils.lerp(low, high, v), depth, open);
+    });
+  });
+}
+
+function joined(parts: T.BufferGeometry[]) {
+  const geometry = mergeGeometries(parts)!;
+  for (const part of parts) part.dispose();
   return geometry;
 }
 
-function coverEmboss(stack: T.Group, trim: T.Material, side: number) {
-  const trace = (points: T.Vector3[], thickness: number) => mesh(stack,
-    new T.TubeGeometry(new T.CatmullRomCurve3(points), points.length * 3, thickness, 5, false), trim);
-  for (const inset of [0, .028]) {
-    const sides = [[.10 + inset,.09 + inset],[.91 - inset,.09 + inset],[.91 - inset,.91 - inset],[.10 + inset,.91 - inset]];
-    for (let i = 0; i < sides.length; i++) {
-      const [u, v] = sides[i], [endU, endV] = sides[(i + 1) % sides.length];
-      trace(Array.from({length: 21}, (_, j) => pagePoint(side, T.MathUtils.lerp(u,endU,j/20),
-        T.MathUtils.lerp(v,endV,j/20), -.177, .42)), .013);
-    }
+function foilPattern(detailed: boolean) {
+  const canvas = document.createElement("canvas");
+  const size = detailed ? 1024 : 512;
+  canvas.width = canvas.height = size;
+  const foil = canvas.getContext("2d")!;
+  foil.scale(size / 600, size / 600);
+  foil.fillStyle = "#000";
+  foil.fillRect(0, 0, 600, 600);
+  foil.strokeStyle = foil.fillStyle = "#fff";
+  foil.lineJoin = "round";
+  foil.lineWidth = 2.8;
+  foil.strokeRect(43, 46, 514, 508);
+  foil.lineWidth = 1.5;
+  foil.strokeRect(55, 58, 490, 484);
+  for (const x of [73, 527]) for (const y of [76, 524]) {
+    foil.beginPath();
+    foil.moveTo(x - 7, y);
+    foil.lineTo(x, y - 8);
+    foil.lineTo(x + 7, y);
+    foil.lineTo(x, y + 8);
+    foil.closePath();
+    foil.fill();
   }
-  for (const radius of [.116, .135]) {
-    trace(Array.from({length: 49}, (_, i) => {
-      const angle = i * Math.PI / 24;
-      return pagePoint(side, .52 + Math.cos(angle) * radius * .72, .5 + Math.sin(angle) * radius, -.177, .42);
-    }), .017);
+  for (const [xRadius, yRadius] of [[88, 111], [81, 103]]) {
+    foil.beginPath();
+    foil.ellipse(300, 300, xRadius, yRadius, 0, 0, Math.PI * 2);
+    foil.stroke();
   }
-  trace(Array.from({length: 9}, (_, i) => {
-    const angle = i * Math.PI / 4, radius = i % 2 ? .033 : .18;
-    return pagePoint(side, .52 + Math.cos(angle) * radius * .68, .5 + Math.sin(angle) * radius, -.186, .42);
-  }), .019);
+  foil.lineWidth = 3;
+  foil.beginPath();
+  foil.moveTo(300, 172);
+  foil.quadraticCurveTo(309, 280, 401, 300);
+  foil.quadraticCurveTo(309, 319, 300, 428);
+  foil.quadraticCurveTo(291, 319, 199, 300);
+  foil.quadraticCurveTo(291, 280, 300, 172);
+  foil.stroke();
+  foil.beginPath();
+  foil.moveTo(300, 177);
+  foil.lineTo(300, 423);
+  foil.moveTo(202, 300);
+  foil.lineTo(398, 300);
+  foil.stroke();
+  const texture = new T.CanvasTexture(canvas);
+  texture.anisotropy = detailed ? 8 : 4;
+  return texture;
 }
 
 export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
   const group = new T.Group();
-  group.name = "Open book";
+  group.name = "Atlas of Knowledge book";
   group.position.copy(base);
   parent.add(group);
   const ink = pageInk(detailed);
@@ -164,30 +216,47 @@ export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
   cover.side = T.DoubleSide;
   const trim = p.gold.clone();
   trim.side = T.DoubleSide;
+  const foil = trim.clone();
+  foil.alphaMap = foilPattern(detailed);
+  foil.alphaTest = .68;
+  foil.roughness = .38;
+  foil.emissive.setHex(0x51300d);
+  foil.emissiveIntensity = .24;
 
+  const skin = new T.Group();
   const leftHinge = new T.Group();
-  group.add(leftHinge);
+  group.add(skin, leftHinge);
   const left = new T.Group(), right = new T.Group(), leaf = new T.Group();
   leftHinge.add(left);
   group.add(right, leaf);
-  let pageUnderCover: T.Mesh | undefined;
+  const wings: T.Mesh[] = [];
   for (const [side, stack] of [[-1, left], [1, right]] as const) {
-    mesh(stack, sheet(side, -.15, .46), cover);
-    mesh(stack, sheet(side, -.045, .44), cover);
-    const pageTop = side === -1 ? .535 : .57;
-    const surface = mesh(stack, sheet(side, pageTop, 0, true), page);
-    if (side === 1) pageUnderCover = surface;
-    for (const kind of ["front", "back", "outside"] as const) {
-      mesh(stack, edge(side, kind, -.16, -.02, .46), cover);
-      mesh(stack, edge(side, kind, -.006, .028, .4), trim);
-      mesh(stack, edge(side, kind, .028, pageTop), sheets);
-    }
-    coverEmboss(stack, trim, side);
+    const pageTop = side === -1 ? LEFT_PAPER_TOP : RIGHT_PAPER_TOP;
+    wings.push(
+      mesh(stack, joined([
+        sheet(side, -.15, BOARD_DEPTH - .052, false, detailed),
+        sheet(side, -.02, BOARD_DEPTH - .052, false, detailed),
+        ...edges(side, -.15, -.02, BOARD_DEPTH - .052, detailed, .052),
+      ]), cover),
+      mesh(stack, joined(edges(side, -.006, .028, .34, detailed, .012)), trim),
+      mesh(stack, joined(edges(side, .028, pageTop, 0, detailed)), sheets),
+      mesh(stack, sheet(side, pageTop, 0, true, detailed), page),
+      mesh(stack, sheet(side, -.165, BOARD_DEPTH - .06, false, detailed), foil),
+    );
   }
-  const pageGeometry = sheet(-1, .57, 0, true);
+  // Build the loose leaf around its real hinge axis. The spine stays bound
+  // while only the paper away from the gutter bends and catches the light.
+  const pageGeometry = sheet(-1, 0, 0, true, detailed);
+  const uv = pageGeometry.getAttribute("uv");
+  for (const positions of [pageGeometry.getAttribute("position"), pageGeometry.morphAttributes.position![0]]) {
+    for (let i = 0; i < positions.count; i++) {
+      const atGutter = T.MathUtils.smoothstep(uv.getX(i), .88, 1);
+      positions.setX(i, positions.getX(i) + .09 * atGutter);
+    }
+  }
+  pageGeometry.computeVertexNormals();
   const bentPage = pageGeometry.clone();
   const bentVertices = bentPage.getAttribute("position");
-  const uv = bentPage.getAttribute("uv");
   for (let i = 0; i < bentVertices.count; i++) {
     const distanceFromHinge = 1 - uv.getX(i);
     const flex = Math.sin(distanceFromHinge * Math.PI * .71) *
@@ -196,35 +265,38 @@ export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
     bentVertices.setY(i, bentVertices.getY(i) + 1.22 * flex);
   }
   bentPage.computeVertexNormals();
-  pageGeometry.morphAttributes.position = [bentVertices];
-  pageGeometry.morphAttributes.normal = [bentPage.getAttribute("normal")];
+  pageGeometry.morphAttributes.position!.push(bentVertices);
+  pageGeometry.morphAttributes.normal!.push(bentPage.getAttribute("normal"));
   bentPage.dispose();
   const turningPage = mesh(leaf, pageGeometry, page);
-  const binding = mesh(group, new T.CylinderGeometry(.16, .16, DEPTH + .37, 16), cover, [0, -.02, 0]);
+  const binding = mesh(skin, new T.CylinderGeometry(.165, .165, DEPTH + .37, 20), cover);
   binding.rotation.x = Math.PI / 2;
   for (const z of [-2.78, -1.61, 1.61, 2.78]) {
-    const band = mesh(group, new T.CylinderGeometry(.179, .179, .098, 16), cover, [0, -.02, z]);
+    const band = mesh(skin, new T.CylinderGeometry(.179, .179, .098, 20), cover, [0, 0, z]);
     band.rotation.x = Math.PI / 2;
     for (const offset of [-.043, .043]) {
-      mesh(group, new T.TorusGeometry(.174, .013, 6, 20), trim, [0, -.02, z + offset]);
+      mesh(skin, new T.TorusGeometry(.179, .011, 6, 20), trim, [0, 0, z + offset]);
     }
   }
 
   return {
     group,
-    batches: [left, right, leaf],
+    batches: [left, right, leaf, skin],
     cover,
     unfold(progress: number, pageTurn: number) {
-      // The page curl is hidden by the cover until the spine has opened far enough.
-      if (pageUnderCover) pageUnderCover.visible = progress >= .06;
-      leftHinge.rotation.z = -Math.PI * (1 - progress);
-      leftHinge.position.y = .68 * (1 - progress);
-      left.scale.y = T.MathUtils.lerp(.24, 1, progress);
-      right.scale.y = T.MathUtils.lerp(.32, 1, progress);
+      const closed = 1 - progress;
+      const flatten = 1 - T.MathUtils.smootherstep(progress, .19, .92);
+      leftHinge.rotation.z = -Math.PI * closed;
+      leftHinge.position.y = HINGE_LIFT * closed;
+      skin.position.y = leftHinge.position.y * .5 - .02;
+      skin.scale.set(1 + .42 * closed, 1 + 3.34 * closed, 1);
+      for (const surface of wings) surface.morphTargetInfluences![0] = flatten;
+      leaf.visible = progress > .15 && pageTurn > .025 && pageTurn < .998;
       leaf.rotation.z = -Math.PI * (1 - pageTurn);
-      leaf.position.y = .74 * (1 - pageTurn);
-      leaf.scale.y = T.MathUtils.lerp(.24, 1, pageTurn);
-      turningPage.morphTargetInfluences![0] = Math.sin(Math.PI * pageTurn) ** 2;
+      leaf.position.y = T.MathUtils.lerp(RIGHT_PAPER_TOP + .048, LEFT_PAPER_TOP + .025, pageTurn);
+      const flex = Math.sin(Math.PI * pageTurn) ** 2;
+      turningPage.morphTargetInfluences![0] = flatten * (1 - flex);
+      turningPage.morphTargetInfluences![1] = flex;
     },
   };
 }

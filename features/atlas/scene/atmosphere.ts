@@ -15,6 +15,7 @@ const skyVertex = `
 const skyFragment = `
   varying vec3 world;
   uniform float daylight;
+  uniform float time;
   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float noise(vec2 p){
     vec2 i=floor(p),f=fract(p);
@@ -25,16 +26,21 @@ const skyFragment = `
     vec3 direction=normalize(world-cameraPosition);
     float horizon=exp(-abs(direction.y+.105)*5.6);
     vec3 color=mix(vec3(.009,.046,.080),vec3(.11,.36,.34),horizon*.83);
-    vec2 p=direction.xy*vec2(10.,15.);
+    vec2 p=direction.xy*vec2(10.,15.)+vec2(time*.018,-time*.007);
     vec2 turbulence=vec2(noise(p*.69+10.),noise(p*.62-6.));
     float haze=noise(p+turbulence*2.)+noise(p*2.06+4.35)*.4+noise(p*4.2)*.24+noise(p*8.)*.08;
     float aurora=exp(-abs(direction.y+.10-direction.x*.37)*5.);
     float veil=smoothstep(.76,1.25,haze)*(.21+aurora*.47);
     color=mix(color,vec3(.066,.37,.32),veil);
     float sunlight=pow(max(dot(direction,normalize(vec3(-.66,.21,-1.))),0.),8.);
+    float ribbons=.53+.24*sin(direction.x*25.+direction.y*15.+time*.035)
+      +.14*sin(direction.x*49.+direction.y*26.);
+    float shafts=pow(max(ribbons,0.),2.3)*sunlight*aurora*(1.-veil*.68);
+    color+=vec3(.075,.133,.122)*shafts;
     vec3 day=mix(vec3(.36,.62,.73),vec3(.95,.94,.86),horizon*.86);
     day=mix(day,vec3(1.,.89,.70),sunlight*horizon*.34);
     day=mix(day,vec3(.50,.71,.75),veil*.58);
+    day=mix(day,vec3(1.,.947,.79),shafts*.22);
     gl_FragColor=sRGBTransferEOTF(vec4(mix(color,day,daylight),1.));
     #include <colorspace_fragment>
   }
@@ -66,7 +72,7 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   // Let opaque geometry write depth first so the sky shader runs only in the gaps.
   mesh(group, new T.SphereGeometry(154, 32, 20), new T.ShaderMaterial({
     vertexShader: skyVertex, fragmentShader: skyFragment, side: T.BackSide,
-    uniforms: { daylight },
+    uniforms: { daylight, time: waterTime },
     depthWrite: false,
   })).renderOrder = 1;
   const water = mesh(group, new T.PlaneGeometry(60, 43), new T.ShaderMaterial({
@@ -78,7 +84,7 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   const mountains = new T.Group();
   const distantMountains = new T.Group();
   group.add(mountains, distantMountains);
-  addMountainRanges(mountains, distantMountains, compact);
+  const raiseMountainRanges = addMountainRanges(mountains, distantMountains, compact);
 
   const cloudLayer = clouds(group, compact, redraw);
 
@@ -105,10 +111,7 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
     waterTime,
     setEntrance(clouds: number, distant: number, near: number) {
       cloudLayer.setCloudEntrance(clouds);
-      distantMountains.visible = distant > 0;
-      distantMountains.position.y = -7.2 * (1 - distant);
-      mountains.visible = near > 0;
-      mountains.position.y = -8.4 * (1 - near);
+      raiseMountainRanges(distant, near);
     },
     ...cloudLayer,
   };

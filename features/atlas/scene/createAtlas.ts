@@ -6,15 +6,14 @@ import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { BokehShader } from "three/addons/shaders/BokehShader.js";
 import { DESTINATIONS, ROUTE, VIEW, overviewCamera, type Destination, type Point } from "./layout";
 import { palette } from "./primitives";
-import { book } from "./book";
+import { book, CLOSED_BOOK_CENTER } from "./book";
 import { pathway } from "./path";
 import { terrain } from "./terrain";
 import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { atlasReflectionTexture } from "./reflections";
-import { ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasEnvironmentReveal, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
-import { bookArrivalFrame, type BookHandoff, type BookRectangle } from "../bookHandoff";
+import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasBookEntrance, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
 
@@ -36,7 +35,6 @@ export type AtlasRuntime = {
 type JourneyOptions = {
   onIntroChange: (playing: boolean) => void;
   onSelect: (id: Destination) => void;
-  entryBook?: BookHandoff;
   packedReflections?: Uint16Array | null;
 };
 
@@ -211,8 +209,12 @@ export function createAtlas(
   world.add(entranceLights);
   const islands = terrain(world, p, compact, air.daylight);
   for (const { point, width } of islands.waterfallBases) air.mist(world, point, width);
-  const spine = book(scene, p, !software);
-  const bookHeight = spine.group.position.y;
+  const spine = book(scene, p, !compact);
+  const bookRest = spine.group.position.clone();
+  const bookCenter = new T.Vector3();
+  const rotatedCenter = new T.Vector3();
+  const uprightBook = new T.Quaternion().setFromEuler(new T.Euler(1.42, -.91, -.09, "YXZ"));
+  const restingBook = new T.Quaternion();
   const road = pathway(world, p);
   road.lightRoute(1);
   const havens = buildings(world, p);
@@ -286,11 +288,6 @@ export function createAtlas(
   let atmosphereTime = 0;
   let masteredAt: number | null = null;
   let introElapsed: number | null = null;
-  let openingFromLogin = false;
-  let openingOffCanvas = false;
-  let bookAlreadyOpen = false;
-  let revealBookOnFrame = false;
-  let entryFraming: { zoom: number; x: number; y: number } | undefined;
   let introStarts: { x: number; y: number }[] | null = null;
   let lastMotionFrame = 0;
   const motionQuality = { level: 0, slowFrames: 0, stableFrames: 0 };
@@ -325,15 +322,15 @@ export function createAtlas(
     labelsDirty = true;
   }
 
-  function revealEnvironment(progress: number) {
-    const reveal = atlasEnvironmentReveal(progress, bookAlreadyOpen);
-    air.setEntrance(reveal.clouds, reveal.distantRidges, reveal.nearRidges);
+  function revealEnvironment(reveal: ReturnType<typeof atlasBookEntrance>) {
+    air.setEntrance(1, reveal.distantRidges, reveal.nearRidges);
     const rise = reveal.islands;
     world.visible = rise > 0;
     world.scale.set(1, profileRise, 1);
     world.position.y = -3.2 * (1 - rise);
+    islands.setReveal(rise);
     // Keep the foot of the causeway at the book as its far end rises with the islands.
-    const roadLift = bookAlreadyOpen ? -world.position.y / profileRise : 0;
+    const roadLift = -world.position.y / profileRise;
     road.group.position.y = roadLift;
     road.group.scale.y = 1 - roadLift / ROUTE[ROUTE.length - 1][1];
     havens.forEach(({ group }, index) => {
@@ -342,19 +339,45 @@ export function createAtlas(
     });
     const light = reveal.road;
     road.lightRoute(light);
-    const wick = T.MathUtils.smootherstep(progress, .16, .37);
+    const wick = reveal.cover;
     gutter.intensity = 12 + wick * (11 + 20 * Math.sin(Math.PI * light));
+  }
+
+  function markCinematicPhase(phase: string) {
+    if (surface.dataset.atlasCinematic !== phase) surface.dataset.atlasCinematic = phase;
+  }
+
+  function applyBookEntrance(elapsed: number) {
+    const cue = atlasBookEntrance(elapsed);
+    markCinematicPhase(cue.phase);
+    spine.unfold(cue.cover, cue.page);
+    spine.group.quaternion.copy(uprightBook).slerp(restingBook, cue.tilt);
+    // Keep the center of the bound volume on the flight curve as it tilts.
+    // The offset falls to zero at the original Atlas book anchor.
+    bookCenter.copy(CLOSED_BOOK_CENTER).multiply(spine.group.scale);
+    rotatedCenter.copy(bookCenter).applyQuaternion(spine.group.quaternion);
+    const approach = 1 - cue.lift;
+    spine.group.position.set(
+      bookRest.x - 4 * approach + .8 * Math.sin(Math.PI * cue.lift),
+      bookRest.y - 12.4 * approach,
+      bookRest.z + 2.5 * approach,
+    ).add(bookCenter).sub(rotatedCenter);
+    revealEnvironment(cue);
+    air.setBookPassage(bookCenter.copy(rotatedCenter).add(spine.group.position), cue.wake);
+    applyIntro(ATLAS_REVEAL_MS * cue.view);
+  }
+
+  function settleBookEntrance() {
+    spine.group.position.copy(bookRest);
+    spine.group.quaternion.identity();
+    spine.unfold(1, 1);
+    air.setBookPassage(null, 0);
+    revealEnvironment(atlasBookEntrance(ATLAS_BOOK_ENTRANCE_MS));
   }
 
   function applyIntro(elapsed: number, moveCamera = true) {
     const progress = Math.min(1, elapsed / ATLAS_REVEAL_MS);
-    const open = bookAlreadyOpen ? 1 : T.MathUtils.smootherstep(progress, .53, .92);
-    spine.group.position.y = bookAlreadyOpen ? bookHeight : bookHeight -
-      4.4 * (1 - T.MathUtils.smootherstep(progress, .22, .52));
-    spine.unfold(open, bookAlreadyOpen ? 1 : T.MathUtils.smootherstep(progress, .58, .96));
-    revealEnvironment(progress);
     if (!moveCamera) return;
-    applyEntryFraming(progress);
     const sweep = T.MathUtils.smootherstep(progress, .12, .96);
     const framing = atlasIntroFraming(elapsed, sweep);
     camera.position.lerpVectors(introEye, homeEye, sweep);
@@ -370,22 +393,26 @@ export function createAtlas(
   function draw(now: number) {
     queued = 0;
     if (disposed || paused || document.hidden) return;
-    const introMoving = introElapsed !== null && !openingOffCanvas;
+    const introMoving = introElapsed !== null;
     const moving = introMoving || flight !== null;
     const interactive = moving || orbiting;
     const frameGap = lastMotionFrame ? Math.max(0, now - lastMotionFrame) : 0;
     const delta = cinematicDelta(lastMotionFrame, now, software);
     lastMotionFrame = interactive ? now : 0;
     if (interactive && !software) motionScale = sampleAtlasMotion(motionQuality, frameGap);
-    if (introElapsed !== null && introMoving) {
-      // Keep a cold-login GPU stall from skipping a visible part of the reveal.
-      const maxStep = openingFromLogin ? 50 : software ? 240 : 160;
-      const pace = openingFromLogin && !bookAlreadyOpen ? .72 + .28 * T.MathUtils.smootherstep(introElapsed, 780, 1150) : 1;
-      introElapsed += atlasIntroStep(introElapsed, frameGap, maxStep) * pace;
+    if (introElapsed !== null) {
+      const inEntrance = introElapsed < 0;
+      introElapsed += atlasIntroStep(introElapsed, frameGap, software ? 160 : 50);
+      if (inEntrance && introElapsed >= 0) {
+        settleBookEntrance();
+        markCinematicPhase("markers");
+        introElapsed = ATLAS_REVEAL_MS;
+        renderer.shadowMap.needsUpdate = true;
+      }
       if (introElapsed >= ATLAS_INTRO_MS) finishIntro();
+      else if (introElapsed < 0) applyBookEntrance(ATLAS_BOOK_ENTRANCE_MS + introElapsed);
       else applyIntro(introElapsed);
     }
-    if (openingOffCanvas) revealEnvironment(0);
     if (flight) {
       flight.elapsed += delta;
       const time = T.MathUtils.smootherstep(flight.elapsed, 0, ATLAS_FOCUS_MS);
@@ -400,7 +427,7 @@ export function createAtlas(
         }
       }
     }
-    const atmospheric = !reduced && (interactive || openingOffCanvas || now < ambienceUntil || !software && selected < 0);
+    const atmospheric = !reduced && (interactive || now < ambienceUntil || !software && selected < 0);
     const frameSeconds = Math.min(.072, (now - (lastFrame || now)) / 1000);
     if (atmospheric) atmosphereTime += frameSeconds;
     lastFrame = now;
@@ -432,7 +459,7 @@ export function createAtlas(
       lamps[index].intensity = 15 + 21 * energy;
     });
     try {
-      syncResolution(introMoving || openingOffCanvas || flight !== null || orbiting);
+      syncResolution(introMoving || flight !== null || orbiting);
       renderScene();
       if (!presented) {
         presented = true;
@@ -440,18 +467,11 @@ export function createAtlas(
         lastMotionFrame = 0;
         resolveReady(true);
       }
-      if (revealBookOnFrame) {
-        revealBookOnFrame = false;
-        journey.entryBook?.finishOpening();
-      }
     } catch {
       renderFailed();
       return;
     }
     if (markerFrames || (introElapsed === null && (moving || labelsDirty))) projectLabels(markerFrames);
-    // The compositor owns the flight. The hidden canvas needs no animation loop
-    // while it waits for the first visible book frame.
-    if (openingOffCanvas) return;
     if (introElapsed !== null || flight || orbiting || now < ambienceUntil) {
       invalidate();
     } else if (atmospheric && !queued) {
@@ -471,7 +491,7 @@ export function createAtlas(
 
   function renderFailed() {
     paused = true;
-    if (openingOffCanvas || revealBookOnFrame) stopEntryOpening();
+    finishIntro();
     resolveReady(false);
     onAvailabilityChange(false);
   }
@@ -568,29 +588,18 @@ export function createAtlas(
     const framing = overviewCamera(width, height);
     const newPose = !homeEye.equals(projected.set(...framing.eye)) || profileRise !== framing.rise;
     const aspectChanged = Math.abs(camera.aspect - width / height) > .02;
-    const orientationChanged = (camera.aspect > 1) !== (width > height);
     homeEye.set(...framing.eye);
     homeTarget.set(...framing.target);
     profileRise = framing.rise;
     const portrait = width / height <= .58;
-    const profileChanged = portrait !== (camera.aspect <= .58);
     air.setCloudPortrait(width / height < .8);
     distantCompass.visible = portrait;
     spine.group.scale.x = portrait ? 1.24 : 1;
     introEye.set(portrait ? -.5 : 1.05, portrait ? 6.2 : 7.35, portrait ? 20.6 : 24);
-    introTarget.x = (bookAlreadyOpen && introElapsed !== null ? portrait : width / height < 1) ? 3.3 : 2.65;
+    introTarget.x = width / height < 1 ? 3.3 : 2.65;
     camera.aspect = width / height;
     camera.fov = framing.fov;
     camera.updateProjectionMatrix();
-    if (openingOffCanvas) {
-      if (orientationChanged || profileChanged) {
-        clearEntryFraming();
-        journey.entryBook?.cancel();
-      } else {
-        frameEntryBook();
-        journey.entryBook?.align(bookBounds());
-      }
-    }
     coarse = matchMedia("(pointer: coarse)").matches || width < 900;
     resolution = 0;
     if (coarse && focusPass) {
@@ -625,107 +634,6 @@ export function createAtlas(
     invalidate();
   }
 
-  let entryBook = journey.entryBook;
-  function bookBounds(): BookRectangle {
-    spine.group.updateWorldMatrix(true, true);
-    camera.updateMatrixWorld();
-    const bounds = new T.Box2();
-    const vertex = new T.Vector3();
-    spine.group.traverse((object) => {
-      if (!(object instanceof T.Mesh) || !object.visible) return;
-      for (let i = 0; i < object.geometry.attributes.position.count; i++) {
-        object.getVertexPosition(i, vertex).applyMatrix4(object.matrixWorld).project(camera);
-        bounds.min.x = Math.min(bounds.min.x, vertex.x);
-        bounds.min.y = Math.min(bounds.min.y, vertex.y);
-        bounds.max.x = Math.max(bounds.max.x, vertex.x);
-        bounds.max.y = Math.max(bounds.max.y, vertex.y);
-      }
-    });
-    const surfaceRect = surface.getBoundingClientRect();
-    return {
-      left: surfaceRect.left + (bounds.min.x + 1) * surfaceRect.width / 2,
-      top: surfaceRect.top + (1 - bounds.max.y) * surfaceRect.height / 2,
-      width: (bounds.max.x - bounds.min.x) * surfaceRect.width / 2,
-      height: (bounds.max.y - bounds.min.y) * surfaceRect.height / 2,
-    };
-  }
-
-  function clearEntryFraming() {
-    if (!entryFraming) return;
-    entryFraming = undefined;
-    camera.zoom = 1;
-    camera.clearViewOffset();
-  }
-
-  function applyEntryFraming(progress: number) {
-    if (!entryFraming) return;
-    const settle = T.MathUtils.smootherstep(progress, .06, .56);
-    if (settle === 1) {
-      clearEntryFraming();
-      return;
-    }
-    camera.zoom = T.MathUtils.lerp(entryFraming.zoom, 1, settle);
-    camera.setViewOffset(width, height, entryFraming.x * width * (1 - settle), entryFraming.y * height * (1 - settle), width, height);
-  }
-
-  function frameEntryBook() {
-    clearEntryFraming();
-    const rect = surface.getBoundingClientRect();
-    const bounds = bookBounds();
-    const frame = bookArrivalFrame(rect.width, rect.height);
-    // Keep the whole spread visible before blending into the world camera.
-    const zoom = frame.width / bounds.width;
-    entryFraming = {
-      zoom,
-      x: ((bounds.left + bounds.width / 2 - rect.left) / rect.width - .5) * zoom,
-      y: ((bounds.top + bounds.height / 2 - rect.top) / rect.height - .5) * zoom
-        - ((frame.top + frame.height / 2) / rect.height - .5),
-    };
-    applyEntryFraming(0);
-  }
-
-  function stopEntryOpening() {
-    openingOffCanvas = false;
-    revealBookOnFrame = false;
-    spine.group.visible = true;
-    surface.parentElement?.removeAttribute("data-book-arrival");
-    journey.entryBook?.cancel();
-  }
-
-  function presentEntryBook() {
-    const handoff = entryBook;
-    entryBook = undefined;
-    if (!handoff) return;
-    const portrait = camera.aspect <= .58;
-    const originalTargetX = introTarget.x;
-    introTarget.x = portrait ? 3.3 : 2.65;
-    applyIntro(0);
-    spine.group.position.y = bookHeight;
-    spine.unfold(1, 1);
-    frameEntryBook();
-    const opening = handoff.open(bookBounds(), ready);
-    if (!opening) {
-      clearEntryFraming();
-      introTarget.x = originalTargetX;
-      bookAlreadyOpen = handoff.hasOpened();
-      applyIntro(0);
-      handoff.cancel();
-      return;
-    }
-    openingOffCanvas = true;
-    bookAlreadyOpen = true;
-    spine.group.visible = false;
-    surface.parentElement?.setAttribute("data-book-arrival", "");
-    void opening.then(() => {
-      if (!openingOffCanvas || disposed || paused) return;
-      openingOffCanvas = false;
-      spine.group.visible = true;
-      lastMotionFrame = 0;
-      revealBookOnFrame = true;
-      invalidate();
-    });
-  }
-
   function playIntro() {
     if (reduced || paused || introElapsed !== null) return;
     if (warming) {
@@ -735,9 +643,7 @@ export function createAtlas(
     flight = null;
     selected = hovered = -1;
     previousOverview = null;
-    openingFromLogin = Boolean(entryBook);
-    bookAlreadyOpen = false;
-    introElapsed = 0;
+    introElapsed = -ATLAS_BOOK_ENTRANCE_MS;
     introStarts = null;
     for (const label of labels) {
       if (!label) continue;
@@ -749,8 +655,7 @@ export function createAtlas(
     }
     lastMotionFrame = 0;
     controls.enabled = false;
-    applyIntro(0);
-    presentEntryBook();
+    applyBookEntrance(0);
     invalidate();
     journey.onIntroChange(true);
   }
@@ -758,15 +663,15 @@ export function createAtlas(
   function finishIntro(moveCamera = true) {
     introRequested = false;
     if (introElapsed === null) return;
-    if (openingOffCanvas || revealBookOnFrame) stopEntryOpening();
-    surface.parentElement?.removeAttribute("data-book-arrival");
-    clearEntryFraming();
+    const alreadySettled = introElapsed >= ATLAS_REVEAL_MS;
+    settleBookEntrance();
+    delete surface.dataset.atlasCinematic;
     introElapsed = null;
     introStarts = null;
     lastMotionFrame = 0;
     applyIntro(ATLAS_INTRO_MS, moveCamera);
     updateLandmarkBounds();
-    renderer.shadowMap.needsUpdate = true;
+    if (!alreadySettled) renderer.shadowMap.needsUpdate = true;
     if (moveCamera) enterOrbit();
     projectLabels();
     invalidate();
@@ -894,6 +799,7 @@ export function createAtlas(
     fill.groundColor.setHex(daylight ? 0x77afa0 : 0x244441);
     scene.fog!.color.setHex(daylight ? 0xbddbd2 : 0x265855);
     key.color.setHex(daylight ? 0xffe5b7 : 0xffd29b);
+    spine.cover.color.setHex(daylight ? 0x309684 : 0x208d80);
     renderer.toneMappingExposure = daylight ? 1.09 : 1.02;
     reduced = reducedMotion;
     if (reduced) {
@@ -971,6 +877,18 @@ export function createAtlas(
     if (disposed || paused) return;
     try {
       if (introRequested && !reduced) {
+        if (!software) {
+          // Upload the settled world to the GPU under the cloud cover. Shader
+          // compilation alone leaves the geometry upload for its first reveal.
+          const warmTarget = new T.WebGLRenderTarget(32, 32);
+          renderer.setRenderTarget(warmTarget);
+          try {
+            renderer.render(scene, camera);
+          } finally {
+            renderer.setRenderTarget(null);
+            warmTarget.dispose();
+          }
+        }
         playIntro();
       }
       invalidate();
@@ -1007,6 +925,7 @@ export function createAtlas(
   observer.observe(surface);
   window.addEventListener("resize", invalidate);
   resize();
+  settleBookEntrance();
   reset();
   renderer.shadowMap.needsUpdate = true;
   const shaderWarmup = !software && renderer.extensions.has("KHR_parallel_shader_compile")
@@ -1030,7 +949,7 @@ export function createAtlas(
     finishIntro,
     dispose() {
       disposed = true;
-      if (openingOffCanvas || revealBookOnFrame) stopEntryOpening();
+      delete surface.dataset.atlasCinematic;
       window.clearTimeout(warmupTimer);
       window.clearTimeout(ambientTimer);
       resolveReady(false);

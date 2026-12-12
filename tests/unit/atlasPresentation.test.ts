@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ATLAS_INTRO_MS, ATLAS_MARKERS_MS, ATLAS_REVEAL_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasEnvironmentReveal, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "@/features/atlas/scene/presentation";
+import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_INTRO_MS, ATLAS_MARKERS_MS, ATLAS_REVEAL_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasBookEntrance, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "@/features/atlas/scene/presentation";
 
 describe("Atlas presentation", () => {
   it("pushes in after the book opens, holds on the destinations, then settles at the overview", () => {
@@ -24,13 +24,20 @@ describe("Atlas presentation", () => {
     expect(atlasIntroMarker(ATLAS_INTRO_MS, 3)).toEqual({ stage: "landed", travel: 1, glow: 0 });
   });
 
-  it("covers the scene with clouds before the distant and near mountains rise in order", () => {
-    expect(atlasEnvironmentReveal(.4, false)).toEqual({ clouds: 1, distantRidges: 0, nearRidges: 0, islands: 0, road: 0 });
-    expect(atlasEnvironmentReveal(0, true)).toEqual({ clouds: 1, distantRidges: 0, nearRidges: 0, islands: 0, road: 0 });
-    expect(atlasEnvironmentReveal(.1, true).distantRidges).toBeGreaterThan(0);
-    expect(atlasEnvironmentReveal(.1, true).nearRidges).toBe(0);
-    expect(atlasEnvironmentReveal(.2, true).nearRidges).toBeGreaterThan(0);
-    expect(atlasEnvironmentReveal(1, true)).toEqual({ clouds: 1, distantRidges: 1, nearRidges: 1, islands: 1, road: 1 });
+  it("settles the closed book before the hinge moves and raises mountains before the islands", () => {
+    expect(atlasBookEntrance(0)).toMatchObject({ lift: 0, cover: 0, wake: 0, distantRidges: 0 });
+    expect(atlasBookEntrance(700)).toMatchObject({ phase: "rise", cover: 0, page: 0, islands: 0 });
+    expect(atlasBookEntrance(700).wake).toBeGreaterThan(.8);
+    expect(atlasBookEntrance(1260)).toMatchObject({ lift: 1, tilt: 1, cover: 0, distantRidges: 0 });
+    const distant = atlasBookEntrance(1660);
+    expect(distant).toMatchObject({ phase: "mountains", nearRidges: 0, islands: 0, wake: 0 });
+    expect(distant.cover).toBeGreaterThan(0);
+    expect(distant.distantRidges).toBeGreaterThan(0);
+    expect(atlasBookEntrance(1950).nearRidges).toBeGreaterThan(0);
+    expect(atlasBookEntrance(2280)).toMatchObject({ phase: "world", road: 0 });
+    expect(atlasBookEntrance(ATLAS_BOOK_ENTRANCE_MS)).toMatchObject({
+      distantRidges: 1, nearRidges: 1, islands: 1, road: 1, cover: 1, page: 1, view: 1,
+    });
   });
 
   it("shows the previous arrival before the next departure even after a long frame", () => {

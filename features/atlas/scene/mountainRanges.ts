@@ -105,6 +105,7 @@ function rangeGeometry(range: Range, compact: boolean) {
   const shale = new T.Color(distant ? 0x3a5862 : 0x24333a);
   const exposed = new T.Color(distant ? 0x647882 : 0x73817c);
   const lichen = new T.Color(distant ? 0x45625b : 0x516756);
+  const quartz = new T.Color(distant ? 0x879da3 : 0xb1a992);
   const shade = new T.Color();
   for (let i = 0; i < points.count; i++) {
     const x = points.getX(i);
@@ -117,6 +118,9 @@ function rangeGeometry(range: Range, compact: boolean) {
     const moss = T.MathUtils.smoothstep(normals.getY(i), .48, .96) *
       T.MathUtils.smoothstep(mineral, .47, .89) * (1 - T.MathUtils.smoothstep(y, 9, 15));
     shade.copy(shale).lerp(exposed, relief).lerp(lichen, moss * .62);
+    const crest = T.MathUtils.smoothstep(y, 7, 16) *
+      T.MathUtils.smoothstep(-normals.getX(i), -.17, .62);
+    shade.lerp(quartz, crest * (.065 + .16 * ledges));
     shade.multiplyScalar(.82 + mineral * .22 + .15 * T.MathUtils.smoothstep(y, 5, 15));
     shade.toArray(colors, i * 4);
     // Let the lowest slopes dissolve into the valley rather than ending as a flat mesh edge.
@@ -156,7 +160,9 @@ function stoneMaterial(compact: boolean) {
       float grains = stoneNoise(stoneFace * 5.0 + flecks * .3);
       float beds = sin(dot(vMountainStone, vec3(-.8, 12.9, 1.1)) + grains * 2.6);
       float layer = mix(.5 + .5 * beds, .5, smoothstep(.15, 1.8, fwidth(beds)));
-      diffuseColor.rgb *= .82 + .14 * grains + .16 * layer + .07 * flecks;
+      vec2 footprint = fwidth(stoneFace);
+      float detail = 1. - smoothstep(.035, .12, max(footprint.x, footprint.y));
+      diffuseColor.rgb *= .85 + .14 * grains + .17 * layer + .065 * (flecks - .5) * detail;
     `);
   };
   return stone;
@@ -164,10 +170,20 @@ function stoneMaterial(compact: boolean) {
 
 export function addMountainRanges(near: T.Object3D, distant: T.Object3D, compact: boolean) {
   const material = stoneMaterial(compact);
-  for (const range of ranges) {
+  const slopes = ranges.map((range) => {
     const mountain = mesh(range.distant ? distant : near, rangeGeometry(range, compact), material, range.position);
     mountain.name = range.distant ? "Distant mountain range" : "Slate mountain range";
     // Mountains contribute depth bounds before the see-through cloud banks.
     mountain.renderOrder = -4;
-  }
+    return { mountain, range, delay: range.position[0] < 0 ? 0 : .16 };
+  });
+
+  return function raiseMountainRanges(far: number, close: number) {
+    for (const { mountain, range, delay } of slopes) {
+      const rise = T.MathUtils.smootherstep(range.distant ? far : close, delay, 1);
+      mountain.visible = rise > 0;
+      mountain.position.y = range.position[1] - (range.distant ? 7.2 : 8.4) * (1 - rise);
+      mountain.scale.y = .87 + rise * .13;
+    }
+  };
 }

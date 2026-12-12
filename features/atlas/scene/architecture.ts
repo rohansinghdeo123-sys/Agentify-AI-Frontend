@@ -40,15 +40,56 @@ function lantern(group: T.Object3D, p: Palette, point: Point, size = 1) {
   column(group, p.gold, .006, .118 * size, .11 * size, [x, y + .709 * size, z], 6);
 }
 
-function banner(group: T.Object3D, p: Palette, point: Point, width: number, height: number) {
+function banner(group: T.Object3D, p: Palette, cloth: T.Material, point: Point, width: number, height: number) {
   const [x, y, z] = point;
-  const shape = new T.Shape().moveTo(-width / 2, 0).lineTo(width / 2, 0)
-    .lineTo(width / 2, -height * .82).lineTo(0, -height).lineTo(-width / 2, -height * .82).closePath();
-  mesh(group, new T.ExtrudeGeometry(shape, { depth: .025, bevelEnabled: false }), p.gold, point);
-  const cloth = mesh(group, new T.ExtrudeGeometry(shape, { depth: .027, bevelEnabled: false }), p.emerald, [x, y - .018, z + .022]);
-  cloth.scale.set(.85, .96, 1);
+  const geometry = new T.PlaneGeometry(width, height, 8, 12);
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    const drop = (1 - v) * height * (1 - .18 * Math.abs(u - .5) * 2);
+    position.setY(i, -drop);
+  }
+  mesh(group, geometry, cloth, [x, y, z + .031]);
   box(group, p.gold, [width * 1.25, .045, .068], [x, y + .015, z + .05]);
-  star(group, new T.MeshBasicMaterial({ color: 0xe6be6e, side: T.DoubleSide, vertexColors: true }), width * .15, [x, y - height * .37, z + .057]);
+}
+
+function bannerFabric() {
+  const wind = { value: 0 };
+  const cloth = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .86, side: T.DoubleSide });
+  cloth.onBeforeCompile = (shader) => {
+    shader.uniforms.atlasFlagWind = wind;
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", `
+      #include <common>
+      uniform float atlasFlagWind;
+      varying vec2 atlasClothUv;
+      varying float atlasClothFold;
+    `).replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      atlasClothUv = uv;
+      float phase = dot(position, vec3(.76, .35, .52));
+      float lift = (1. - uv.y) * (1. - uv.y);
+      float fold = sin(atlasFlagWind * 2.25 + uv.x * 4.8 - uv.y * 4.2 + phase);
+      transformed.z += lift * (.031 + .071 * fold);
+      transformed.x += lift * .028 * sin(atlasFlagWind * 1.55 + uv.y * 5. + phase);
+      atlasClothFold = fold;
+    `);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `
+      #include <common>
+      varying vec2 atlasClothUv;
+      varying float atlasClothFold;
+    `).replace("#include <color_fragment>", `
+      #include <color_fragment>
+      vec2 uv = atlasClothUv;
+      float hem = 1. - smoothstep(.023, .043, min(min(uv.x, 1. - uv.x), uv.y * 2.));
+      vec2 mark = abs((uv - vec2(.5, .59)) * vec2(3.2, 5.7));
+      float needle = 1. - smoothstep(.15, .20, min(mark.x + mark.y * .25, mark.y + mark.x * .25));
+      needle *= 1. - smoothstep(.49, .58, max(mark.x, mark.y));
+      float weave = .96 + .04 * sin(uv.x * 235.) * sin(uv.y * 312.);
+      vec3 green = vec3(.019, .094, .071) * (.88 + .12 * atlasClothFold);
+      diffuseColor.rgb *= mix(green, vec3(.71, .42, .14), max(hem, needle) * .88) * weave;
+    `);
+  };
+  return { cloth, wind };
 }
 
 const portalVertex = `
@@ -73,11 +114,14 @@ const portalFragment = `
     float reflectedSweep=pow(.5+.5*cos(a-phase*.59), 14.);
     float rim=smoothstep(.60, .97, radius);
     float litEdge=exp(-pow((radius-.87)*19., 2.));
+    float fineRing=exp(-pow((radius-.72)*62.,2.)) * (.24 + .76 * reflectedSweep);
+    float motes = pow(.5 + .5 * cos(a * 18. - phase + sin(a * 3.)), 14.) * fineRing;
     vec3 center=mix(vec3(.013,.052,.058),accent*.12,.40);
     vec3 color=mix(center,accent,rim*(.70+.22*energy)+glow*.13*ribbon);
     vec3 edgeColor=mix(accent, vec3(1., .96, .88), .38);
     color=mix(color,edgeColor,litEdge*(.58+.24*energy));
     color=mix(color,vec3(1.,.93,.79),reflectedSweep*litEdge*(.19+.21*energy));
+    color += accent * fineRing * (.08 + .19 * energy) + edgeColor * motes * (.14 + .22 * energy);
     gl_FragColor=sRGBTransferEOTF(vec4(color,1.));
     #include <colorspace_fragment>
   }
@@ -105,6 +149,7 @@ function entranceLighting(id: Destination, lightColor: number) {
     phase: { value: 0 },
   };
   const pools: { material: T.MeshStandardMaterial; night: number; day: number; response: number }[] = [];
+  const fabric = bannerFabric();
   function lightSurface(material: T.MeshStandardMaterial, night: number, day: number, response: number) {
     pools.push({ material, night, day, response });
     return material;
@@ -118,14 +163,16 @@ function entranceLighting(id: Destination, lightColor: number) {
     uniforms,
     inlay,
     emblem,
+    cloth: fabric.cloth,
     lightSurface,
     setLighting(energy: number, time: number, daylight: boolean) {
+      fabric.wind.value = time;
       uniforms.energy.value = energy;
       uniforms.daylight.value = Number(daylight);
       uniforms.phase.value = time * (id === "revision" ? 1.8 : .78);
-      for (const { material, night, day, response } of pools) {
+      for (const [index, { material, night, day, response }] of pools.entries()) {
         material.emissiveIntensity = (daylight ? day : night) + response * energy
-          + Math.sin(time * 1.17 + lightColor % 5) * .075 * response;
+          + Math.sin(time * 1.17 + lightColor % 5 + index * .84) * .075 * response;
       }
     },
   };
@@ -273,7 +320,7 @@ function planning(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
   column(group, p.gold, .91, 1.07, .12, [0,2.61,-.48], 24);
   column(group, p.bronze, .2, .52, .39, [0,2.87,-.48], 12);
   for (const side of [-1, 1]) {
-    banner(group, p, [side * 1.37, 2.12, 1.01], .36, 1.14);
+    banner(group, p, lighting.cloth, [side * 1.37, 2.12, 1.01], .36, 1.14);
     lantern(group, p, [side * 1.54, .30, 1.31]);
     pillar(group, p, side * 2.06, -.78, 1.63);
     arch(group, p.stone, .42, .095, .71, .37, [side * 1.92,1.69,-.74]);
@@ -338,7 +385,7 @@ function library(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
   arch(group, p.gold, .915, .043, .795, .05, [1.35, 1.45, 1.223]);
   portal(group, p, "study", [1.35, 1.39, 1.281], lighting, 1.02);
   dome(group, p, [1.35, 2.46, .20], 1.11, p.turquoise, 8);
-  banner(group, p, [-2.16, 2.02, 1.15], .39, 1.32);
+  banner(group, p, lighting.cloth, [-2.16, 2.02, 1.15], .39, 1.32);
 }
 
 function memory(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
@@ -346,7 +393,7 @@ function memory(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
   stairs(group, p, 0, 1.64, 2.25, lighting.inlay);
   for (const x of [-1.46, 1.46]) {
     for (const z of [-.83, .67]) pillar(group, p, x, z, 2.08);
-    banner(group, p, [x, 2.185, .998], .38, 1.16);
+    banner(group, p, lighting.cloth, [x, 2.185, .998], .38, 1.16);
     lantern(group, p, [x * 1.14, .29, 1.10]);
   }
   arch(group, p.stone, 1.081, .31, 1.17, .62, [0, 1.52, .44]);
@@ -401,7 +448,7 @@ function temple(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
   star(group, starMaterial, .21, [0,3.31,1.24]);
   const windowLight = lighting.lightSurface(emissive(0xffd093, 0xff9a45, .49), .49, .31, .62);
   for (const side of [-1, 1]) {
-    banner(group, p, [side * 1.65, 2.57, 1.01], .37, 1.66);
+    banner(group, p, lighting.cloth, [side * 1.65, 2.57, 1.01], .37, 1.66);
     column(group, p.stone, .30, .39, 2.15, [side * 2.22, 1.41, -1.11], 8);
     column(group, p.turquoise, .035, .36, .82, [side * 2.22, 2.82, -1.11], 8);
     mesh(group, new T.OctahedronGeometry(.065), p.lamp, [side * 2.22, 3.28, -1.11]).scale.y = 1.8;

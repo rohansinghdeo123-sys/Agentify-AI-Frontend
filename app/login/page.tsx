@@ -274,7 +274,7 @@ export default function LoginPage() {
   const emailInputRef = useRef<HTMLInputElement>(null);
   const emailChoiceRef = useRef<HTMLButtonElement>(null);
   const restorePhoneChoice = useRef(false);
-  const bookRef = useRef<HTMLDivElement>(null);
+  const bookStage = useRef<HTMLDivElement>(null);
 
   const formattedPhone = useMemo(() => normalizePhoneNumber(phoneNumber), [phoneNumber]);
   const signInBlocked = Boolean(authSetupError);
@@ -294,20 +294,12 @@ export default function LoginPage() {
   }, [backendURL]);
 
   useEffect(() => {
-    preloadBookJourney();
-    const observer = new MutationObserver(preloadBookJourney);
-    observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
-    window.addEventListener("resize", preloadBookJourney, { passive: true });
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", preloadBookJourney);
-    };
-  }, []);
-
-  useEffect(() => {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) return;
-    const prefetch = () => router.prefetch("/dashboard");
+    const prefetch = () => {
+      router.prefetch("/dashboard");
+      preloadBookJourney();
+    };
     if (window.requestIdleCallback) {
       const idle = window.requestIdleCallback(prefetch, { timeout: 2000 });
       return () => window.cancelIdleCallback(idle);
@@ -319,12 +311,11 @@ export default function LoginPage() {
   useEffect(() => {
     if (!signedInUserId) return;
     prepareJourneyAfterSignIn(signedInUserId);
-    const book = bookRef.current;
+    const stage = bookStage.current;
     let transition: ReturnType<typeof beginBookHandoff>;
     try {
-      if (book) transition = beginBookHandoff(book, () => {
+      if (stage) transition = beginBookHandoff(stage, () => {
         markJourneyIntroPlayed(journeySessionKeys(signedInUserId).intro);
-        getBookHandoff()?.cancel();
         setShowSignedInStatus(true);
       });
     } catch {
@@ -336,7 +327,7 @@ export default function LoginPage() {
       return;
     }
 
-    // Give the lift its first visible frames, then navigate underneath it.
+    // Navigate as soon as the cloud bridge has covered the login scene.
     let active = true;
     let navigating = false;
     void transition.covered.then(() => {
@@ -566,7 +557,7 @@ export default function LoginPage() {
             </>
           )}
 
-          <div className={styles.stage} data-login-book-stage data-login-confirmed={showSignedIn || undefined}>
+          <div ref={bookStage} className={styles.stage} data-login-book-stage data-login-confirmed={showSignedIn || undefined}>
             <div
               inert={granted && !showSignedIn}
               data-auth-mode={showSignedIn ? undefined : signupPanel ? "signup" : "signin"}
@@ -845,7 +836,7 @@ export default function LoginPage() {
 
             {!showSignedIn && (
               <div className={styles.bookScene} aria-hidden="true">
-                <div ref={bookRef} className={styles.book} data-login-atlas-book />
+                <div className={styles.book} data-login-atlas-book />
               </div>
             )}
           </div>

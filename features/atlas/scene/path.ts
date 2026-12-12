@@ -17,14 +17,19 @@ const trailFragment = `
   void main() {
     float along = ribbonUv.y / 13.;
     float edge = abs(ribbonUv.x * 2. - 1.);
-    float traveled = 1. - smoothstep(progress - .012, progress + .009, along);
-    float distanceToHead = (along - progress) * 50.;
+    float traveled = 1. - smoothstep(progress - .016, progress + .005, along);
+    float distanceToHead = (along - progress) * 35.;
     float head = exp(-distanceToHead * distanceToHead);
     float pulse = smoothstep(0., .04, progress) * (1. - smoothstep(.94, 1., progress));
-    float center = 1. - smoothstep(.08, .29, edge);
-    float halo = (1. - smoothstep(.12, 1., edge)) * head * pulse;
-    float shimmer = pow(.5 + .5 * cos(along * 17. - time * .67), 12.) * smoothstep(.98, 1., progress);
-    gl_FragColor = vec4(mix(vec3(.91, .51, .13), vec3(1., .86, .49), center), (.49 + .13 * shimmer) * traveled * center + .80 * halo);
+    float aa = max(fwidth(edge), .018);
+    float center = 1. - smoothstep(.028, .034 + aa, edge);
+    float falloff = exp(-edge * edge * 16.);
+    float rails = exp(-pow((edge - .90) * 22., 2.));
+    float halo = falloff * head * pulse;
+    float shimmer = pow(.5 + .5 * cos(along * 28. - time * 1.55), 9.) * smoothstep(.98, 1., progress);
+    float light = traveled * (center * (.42 + .11 * shimmer) + falloff * .13 + rails * (.11 + .14 * shimmer));
+    vec3 amber = mix(vec3(.90, .47, .105), vec3(1., .91, .59), max(center, head * pulse));
+    gl_FragColor = vec4(amber, light + .76 * halo + .18 * head * rails * pulse);
     #include <colorspace_fragment>
   }
 `;
@@ -69,6 +74,7 @@ function edgeCurve(curve: T.CatmullRomCurve3, width: number, offset: number) {
 function masonry(curve: T.CatmullRomCurve3, side: number, start: number, end: number, height: number) {
   const positions: number[] = [];
   const colors: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
   for (let i = 0; i <= 96; i++) {
     const t = i / 96;
@@ -83,6 +89,7 @@ function masonry(curve: T.CatmullRomCurve3, side: number, start: number, end: nu
       positions.push(edge.x, point.y - .075, edge.z, edge.x, low, edge.z);
       const outer = width > .6;
       colors.push(.96, .90, .79, outer ? .81 : .58, outer ? .72 : .44, outer ? .58 : .35);
+      uvs.push(fraction * 28, (point.y - .075) * 1.3, fraction * 28, low * 1.3);
     }
     if (i) {
       const k = i * 4;
@@ -94,6 +101,7 @@ function masonry(curve: T.CatmullRomCurve3, side: number, start: number, end: nu
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -124,15 +132,16 @@ export function pathway(parent: T.Object3D, p: Palette) {
       vec2 lines = 1. - smoothstep(vec2(.021), vec2(.021) + pixel, distanceToJoint);
       lines *= 1. - smoothstep(vec2(.18), vec2(.52), pixel);
       float joint = max(lines.x, lines.y);
-      float stoneTone = .95 + .09 * fract(sin(dot(floor(course), vec2(8.09, 45.13))) * 4321.17);
+      float stoneTone = .91 + .16 * fract(sin(dot(floor(course), vec2(8.09, 45.13))) * 4321.17);
+      float bevel = (1. - smoothstep(.019, .037 + pixel.y, abs(distanceToJoint.y - .056))) * .12;
       float railContact = smoothstep(.37, .5, abs(vPaverUv.x - .5));
-      diffuseColor.rgb *= stoneTone * (1. - .3 * joint - .22 * railContact);
+      diffuseColor.rgb *= stoneTone * (1. - .29 * joint - .20 * railContact + bevel);
     `);
   };
   mesh(group, ribbon(curve, -.76, .76, .023), paving);
   const lightProgress = { value: 0 };
   const lightTime = { value: 0 };
-  const trail = mesh(group, ribbon(curve, -.28, .28, .040), new T.ShaderMaterial({
+  const trail = mesh(group, ribbon(curve, -.76, .76, .046), new T.ShaderMaterial({
     vertexShader: trailVertex, fragmentShader: trailFragment,
     uniforms: { progress: lightProgress, time: lightTime },
     transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
@@ -146,6 +155,21 @@ export function pathway(parent: T.Object3D, p: Palette) {
   limestone.color.set(0xb39367);
   limestone.side = T.DoubleSide;
   limestone.vertexColors = true;
+  limestone.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 atlasMasonryUv;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\natlasMasonryUv = uv;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 atlasMasonryUv;")
+      .replace("#include <color_fragment>", `
+        #include <color_fragment>
+        vec2 block = atlasMasonryUv * vec2(1.8, 1.5);
+        block.x += mod(floor(block.y), 2.) * .5;
+        vec2 edge = min(fract(block), 1. - fract(block));
+        float joint = 1. - smoothstep(.016, .036 + max(fwidth(block.x), fwidth(block.y)), min(edge.x, edge.y));
+        vec2 stone = floor(block);
+        float tone = .87 + .16 * fract(sin(dot(stone, vec2(8.73, 38.06))) * 817.94);
+        diffuseColor.rgb *= tone * (1. - joint * .22);
+      `);
+  };
   const pillarStone = p.stone.clone();
   pillarStone.color.copy(limestone.color);
   for (const [start, end, height] of [[.19, .44, 1.28], [.52, .75, 1.26], [.77, .96, 1.1]]) {

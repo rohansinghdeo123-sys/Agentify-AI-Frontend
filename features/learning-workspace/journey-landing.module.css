@@ -59,10 +59,6 @@
 .page .surface canvas:active { cursor: grabbing; }
 .page[data-atlas="ready"] .surface { visibility: visible; }
 
-.page[data-atlas="ready"][data-book-arrival] .surface { animation: book-sky-reveal 420ms ease-out both; }
-
-@keyframes book-sky-reveal { from { opacity: 0; } to { opacity: 1; } }
-
 .themeShade {
   position: absolute;
   inset: 0;
@@ -122,8 +118,17 @@
   will-change: translate, opacity;
 }
 .page[data-atlas="ready"][data-intro] .waypoint[data-intro-stage="landed"] .pin {
-  --pin-glow: calc(var(--pin-idle-glow, 48%) + var(--intro-glow, 0%));
+  --pin-glow: clamp(0%, calc(var(--pin-idle-glow, 48%) + var(--intro-glow, 0%)), 100%);
   transition: none;
+}
+.page[data-atlas="ready"][data-intro] .waypoint[data-intro-stage="landed"] .pinIcon {
+  animation: waypoint-arrive 440ms cubic-bezier(.18,.65,.32,1) both;
+}
+
+@keyframes waypoint-arrive {
+  0%, 100% { transform: none; }
+  36% { transform: translateY(-2px) scale(1.16); }
+  72% { transform: scale(.98); }
 }
 :is(.waypoint, .preview)[data-mode="planning"] { --landmark-light: #70ecd0; --landmark-ink: #176052; }
 :is(.waypoint, .preview)[data-mode="study"] { --landmark-light: #83ddff; --landmark-ink: #195774; }
@@ -437,7 +442,8 @@
   .preview { width: min(21rem, 48%); bottom: .55rem; max-height: calc(100% - 4.2rem); padding: .72rem; }
 }
 
-:global(html[data-motion="reduced"]) :is(.preview, .compassReward, .pinIcon) { animation: none; }
+:global(html[data-motion="reduced"]) :is(.preview, .compassReward, .pinIcon),
+:global(html[data-motion="reduced"]) .page[data-atlas="ready"][data-intro] .waypoint[data-intro-stage="landed"] .pinIcon { animation: none; }
 :global(html[data-motion="reduced"]) :is(.pin, .launch) { transition: none; }
 
 @media (prefers-reduced-motion: reduce) {
