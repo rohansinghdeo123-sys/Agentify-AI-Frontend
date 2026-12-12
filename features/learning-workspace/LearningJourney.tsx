@@ -2,6 +2,7 @@
 
 import { AppIcon } from "@/components/ui/Polished";
 import { getBookHandoff, loadAtlasScene } from "@/features/atlas/bookHandoff";
+import skyStyles from "@/features/atlas/cloudscape.module.css";
 import type { AtlasOverview, AtlasRuntime } from "@/features/atlas/scene/createAtlas";
 import type { PlanningPortfolioProgress } from "@/features/planning/contracts";
 import Link from "next/link";
@@ -12,12 +13,12 @@ import { recommendLearningWorkspace, type LearningRecommendation } from "./recom
 import type { LearningModeId } from "./types";
 import styles from "./journey-landing.module.css";
 
-// Label anchors in the 1000 by 880 Atlas overview, used without WebGL.
+// Label anchors in the transparent 1000 by 880 Atlas render, used without WebGL.
 const WAYPOINTS = {
-  planning: { x: 68.3, y: 68.7, action: "Open Planning" },
-  study: { x: 49.9, y: 53.8, action: "Open Study Lab" },
-  revision: { x: 73.0, y: 44.5, action: "Start a review" },
-  exam: { x: 64.8, y: 34.6, action: "Open Exam" },
+  planning: { x: 68.3, y: 69.6, action: "Open Planning" },
+  study: { x: 49.9, y: 54.7, action: "Open Study Lab" },
+  revision: { x: 73.0, y: 45.4, action: "Start a review" },
+  exam: { x: 64.8, y: 35.5, action: "Open Exam" },
 } as const;
 
 const WAYPOINT_GLYPHS: Record<LearningModeId, string> = {
@@ -242,6 +243,7 @@ export default function LearningJourney({
           else closePreview();
         }
       }}>
+      <div className={skyStyles.cloudscape} data-atlas-cloudscape="world" aria-hidden="true" />
       <h1 id="learning-journey-title" className={styles.title} tabIndex={-1}>Your Learning <em>Journey</em></h1>
       <div ref={surface} className={styles.surface} aria-hidden="true" />
       <div ref={themeShade} className={styles.themeShade} data-atlas-theme-wash aria-hidden="true" />

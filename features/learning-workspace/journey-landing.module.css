@@ -8,7 +8,7 @@
   background: radial-gradient(ellipse at 48% 68%, #104841 0%, #032828 54%, #021e20 100%);
   color: #fff9ed;
   --journey-title-accent: #ffdfa5;
-  --journey-title-shadow: 0 2px 20px #02201e, 0 8px 35px #021617b2;
+  --journey-title-shadow: 0 2px 6px #071f2ccc, 0 5px 22px #021617ba;
   --journey-map-focus: #ffdfa3;
   --pin-width: clamp(7.5rem, 11.5vw, 9.5rem);
   --pin-height: clamp(3rem, 4vw, 3.45rem);
@@ -25,7 +25,7 @@
     linear-gradient(115deg, #faf7ef, #d4ebe4 83%);
   color: #182e2b;
   --journey-title-accent: #80521d;
-  --journey-title-shadow: 0 2px 18px #ffffffa6;
+  --journey-title-shadow: 0 1px 6px #f8fff0d9, 0 5px 22px #f8fff0c7;
   --journey-map-focus: #155e53;
   --pin-surface: #fffdf5;
   --pin-text: #18312c;

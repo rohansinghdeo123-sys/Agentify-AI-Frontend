@@ -51,9 +51,10 @@ function sheet(side: number, level: number, extra: number, shaded: boolean, deta
   const uv = geometry.getAttribute("uv");
   for (let i = 0; i < uv.count; i++) {
     const u = side > 0 ? uv.getX(i) : 1 - uv.getX(i);
-    const spine = T.MathUtils.smoothstep(u, 0, .24);
-    const rim = T.MathUtils.smoothstep(u, .86, 1);
-    colors.push(.69 + .31 * spine - .13 * rim, .57 + .43 * spine - .17 * rim, .46 + .54 * spine - .21 * rim);
+    const v = uv.getY(i);
+    const gutter = 1 - T.MathUtils.smoothstep(u, .015, .27 + .055 * Math.sin(v * Math.PI));
+    const edge = T.MathUtils.smoothstep(u, .84, 1) + .55 * T.MathUtils.smoothstep(Math.abs(v - .5), .37, .5);
+    colors.push(1 - .30 * gutter - .12 * edge, 1 - .42 * gutter - .18 * edge, 1 - .51 * gutter - .24 * edge);
   }
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   return geometry;
@@ -68,31 +69,52 @@ function pageInk(detailed: boolean) {
   ink.scale(scale, scale);
   const rng = randomFor(41);
   const paper = ink.createLinearGradient(0, 0, 768, 0);
-  paper.addColorStop(0, "#bd9865");
-  paper.addColorStop(.09, "#eedbb5");
-  paper.addColorStop(.36, "#f4e9d1");
-  paper.addColorStop(.74, "#f4e9cf");
-  paper.addColorStop(.91, "#eedbb5");
-  paper.addColorStop(1, "#b99464");
+  paper.addColorStop(0, "#cfafa0");
+  paper.addColorStop(.065, "#e9d4af");
+  paper.addColorStop(.23, "#f2e7cd");
+  paper.addColorStop(.66, "#ede1c7");
+  paper.addColorStop(.94, "#e6d1ab");
+  paper.addColorStop(1, "#c5a174");
   ink.fillStyle = paper;
   ink.fillRect(0, 0, 768, 512);
-  for (const color of ["rgba(88,53,32,.11)", "rgba(255,247,220,.36)"]) {
+
+  // Bake staining and laid fibers into a single texture. The broad wear
+  // remains visible in overview and the grain resolves as the book comes closer.
+  const wear = ink.createRadialGradient(380, 240, 160, 380, 240, 455);
+  wear.addColorStop(0, "#b4824900");
+  wear.addColorStop(.64, "#ad754722");
+  wear.addColorStop(1, "#75402775");
+  ink.fillStyle = wear;
+  ink.fillRect(0, 0, 768, 512);
+  for (let i = 0; i < 23; i++) {
+    const x = rng() * 768, y = rng() * 512, radius = 24 + rng() * 95;
+    const stain = ink.createRadialGradient(x, y, 0, x, y, radius);
+    stain.addColorStop(0, i % 3 ? "#89522d19" : "#fff4d83b");
+    stain.addColorStop(1, i % 3 ? "#89522d00" : "#fff4d800");
+    ink.fillStyle = stain;
+    ink.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+  for (let y = 3; y < 512; y += 3.6 + rng() * 1.6) {
+    ink.fillStyle = "#6d482a13";
+    ink.fillRect(0, y, 768, .34 + rng() * .46);
+  }
+  for (const color of ["#58352022", "#fff7dc83"]) {
     ink.fillStyle = color;
-    for (let i = 0; i < 5200; i++) {
-      ink.fillRect(rng() * 768, rng() * 512, .7 + rng() * 3.6, .34 + rng() * .6);
+    for (let i = 0; i < (detailed ? 3400 : 2000); i++) {
+      ink.fillRect(rng() * 768, rng() * 512, .58 + rng() * 4.1, .25 + rng() * .55);
     }
   }
-  ink.strokeStyle = "#a2875e";
+  ink.strokeStyle = "#95714fac";
   ink.lineWidth = 1.5;
   ink.strokeRect(90, 52, 570, 411);
   ink.strokeRect(98, 60, 554, 395);
-  ink.fillStyle = "#9e8058";
   for (const x of [120, 391]) {
     for (let i = 0; i < 19; i++) {
       const y = 125 + i * 15;
       const stop = x + (i % 5 === 4 ? 180 : 236);
       for (let cursor = x; cursor < stop; cursor += 9 + rng() * 16) {
-        ink.fillRect(cursor, y, 5 + rng() * 12, .65 + rng() * 1.15);
+        ink.fillStyle = rng() > .35 ? "#68472dbb" : "#75543783";
+        ink.fillRect(cursor, y, 4 + rng() * 12, .75 + rng() * 1.22);
       }
     }
   }
@@ -111,27 +133,42 @@ function pageInk(detailed: boolean) {
   return texture;
 }
 
-function pageEdges() {
+function pageEdges(detailed: boolean) {
   const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 256;
+  const scale = detailed ? 2 : 1;
+  canvas.width = 512 * scale;
+  canvas.height = 256 * scale;
   const ink = canvas.getContext("2d")!;
+  ink.scale(scale, scale);
   const grain = randomFor(87);
   const base = ink.createLinearGradient(0, 0, 0, 256);
-  base.addColorStop(0, "#ead5ab");
-  base.addColorStop(.23, "#dbc297");
-  base.addColorStop(.74, "#c6aa7b");
-  base.addColorStop(1, "#94724d");
+  base.addColorStop(0, "#e4d2b4");
+  base.addColorStop(.22, "#d6bc91");
+  base.addColorStop(.52, "#dac49e");
+  base.addColorStop(.82, "#b5946a");
+  base.addColorStop(1, "#927052");
   ink.fillStyle = base;
   ink.fillRect(0, 0, 512, 256);
-  for (let y = 4; y < 253; y += 4 + grain() * 3.8) {
+  for (let y = 1; y < 253; y += 1.4 + grain() * 3.2) {
     const rise = grain() * 3 - 1.5;
-    ink.lineWidth = .65 + grain() * 1.2;
-    ink.strokeStyle = grain() < .75 ? "rgba(80,48,22,.48)" : "rgba(255,241,203,.57)";
+    ink.lineWidth = .36 + grain() * 1.0;
+    ink.strokeStyle = grain() < .72 ? "#50301669" : "#fff1cbc8";
     ink.beginPath();
     ink.moveTo(0, y);
     ink.bezierCurveTo(158, y + rise, 370, y - rise * 1.7, 512, y + rise * .45);
     ink.stroke();
+  }
+  const oxides = ink.createLinearGradient(0, 0, 512, 0);
+  oxides.addColorStop(0, "#50351a61");
+  oxides.addColorStop(.073, "#92643629");
+  oxides.addColorStop(.31, "#4a2b1900");
+  oxides.addColorStop(.78, "#6e472e12");
+  oxides.addColorStop(1, "#6e472e56");
+  ink.fillStyle = oxides;
+  ink.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 700; i++) {
+    ink.fillStyle = i % 3 ? "#53341932" : "#fff2c64d";
+    ink.fillRect(grain() * 512, grain() * 256, 1 + grain() * 10, .3 + grain() * .7);
   }
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
@@ -210,18 +247,21 @@ export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
   group.position.copy(base);
   parent.add(group);
   const ink = pageInk(detailed);
-  const page = new T.MeshStandardMaterial({ color: 0xfff5dd, map: ink, roughness: .92, side: T.DoubleSide, vertexColors: true });
-  const sheets = new T.MeshStandardMaterial({ map: pageEdges(), roughness: .94, side: T.DoubleSide });
+  const page = new T.MeshStandardMaterial({ color: 0xf9ead2, map: ink, roughness: .91, side: T.DoubleSide, vertexColors: true, envMapIntensity: .66 });
+  const sheets = new T.MeshStandardMaterial({ map: pageEdges(detailed), roughness: .95, side: T.DoubleSide, envMapIntensity: .57 });
   const cover = p.binding.clone();
   cover.side = T.DoubleSide;
+  cover.roughness = .73;
+  cover.envMapIntensity = .84;
   const trim = p.gold.clone();
   trim.side = T.DoubleSide;
+  trim.roughness = .36;
   const foil = trim.clone();
   foil.alphaMap = foilPattern(detailed);
   foil.alphaTest = .68;
-  foil.roughness = .38;
+  foil.roughness = .41;
   foil.emissive.setHex(0x51300d);
-  foil.emissiveIntensity = .24;
+  foil.emissiveIntensity = .16;
 
   const skin = new T.Group();
   const leftHinge = new T.Group();

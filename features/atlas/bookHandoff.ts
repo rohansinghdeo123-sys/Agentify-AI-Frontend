@@ -1,4 +1,5 @@
 import styles from "./book-handoff.module.css";
+import skyStyles from "./cloudscape.module.css";
 
 export type BookHandoff = {
   covered: Promise<void>;
@@ -10,7 +11,6 @@ export type BookHandoff = {
 const HANDOFF_KEY = Symbol.for("agentify.atlas.book-handoff");
 type HandoffWindow = Window & { [HANDOFF_KEY]?: BookHandoff };
 const COVER_MS = 300;
-const CLOUD_SOURCES = ["/atlas/arrival-cloudscape.webp", "/atlas/cloud-veil.webp"];
 let preloaded = false;
 let atlasModule: Promise<typeof import("./scene/createAtlas")> | undefined;
 
@@ -37,11 +37,9 @@ export function loadAtlasScene() {
 export function preloadBookJourney() {
   if (preloaded || motionReduced() || economicalConnection()) return;
   preloaded = true;
-  for (const src of CLOUD_SOURCES) {
-    const image = new Image();
-    image.fetchPriority = "low";
-    image.src = src;
-  }
+  const image = new Image();
+  image.fetchPriority = "low";
+  image.src = "/atlas/arrival-cloudscape.webp";
   void loadAtlasScene().catch(() => { /* The dashboard can retry the import. */ });
 }
 
@@ -56,13 +54,15 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void) {
   const layer = document.createElement("div");
   layer.className = styles.portal;
   layer.dataset.atlasArrival = "clouds";
-  if (economicalConnection()) layer.dataset.economy = "";
-  for (const className of [styles.sky, styles.cloudFar, styles.cloudNear]) {
-    const cloud = document.createElement("div");
-    cloud.className = className;
-    cloud.setAttribute("aria-hidden", "true");
-    layer.append(cloud);
-  }
+  const cloudscape = document.createElement("div");
+  cloudscape.className = skyStyles.cloudscape;
+  cloudscape.dataset.atlasCloudscape = "arrival";
+  if (economicalConnection()) cloudscape.dataset.economy = "";
+  cloudscape.setAttribute("aria-hidden", "true");
+  const mist = document.createElement("div");
+  mist.className = styles.mist;
+  mist.setAttribute("aria-hidden", "true");
+  layer.append(cloudscape, mist);
   const skip = document.createElement("button");
   skip.type = "button";
   skip.className = styles.skip;

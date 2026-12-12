@@ -1,0 +1,33 @@
+.cloudscape {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(150deg, #d7e3db, #83a5a8 62%, #426977);
+  --cloud-color: linear-gradient(158deg, #fff2d91a, #c9e0dc13 47%, #224a5737);
+}
+
+.cloudscape::before {
+  content: "";
+  position: absolute;
+  inset: -2%;
+  background: var(--cloud-color), url("/atlas/arrival-cloudscape.webp") center 46% / cover no-repeat;
+  animation: cloudscape-drift 44s ease-in-out infinite alternate;
+}
+
+:global([data-theme="dark"]) .cloudscape {
+  background: linear-gradient(150deg, #254c59, #173d49 62%, #0a242f);
+  --cloud-color: linear-gradient(171deg, #091e30bd 0%, #102c3d72 32%, #092b3759 60%, #0620319e);
+}
+
+.cloudscape[data-economy]::before { background: none; animation: none; }
+
+@keyframes cloudscape-drift {
+  from { transform: translate3d(-.5%, .25%, 0); }
+  to { transform: translate3d(1%, -.85%, 0); }
+}
+
+:global(html[data-motion="reduced"]) .cloudscape::before { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .cloudscape::before { animation: none; }
+}

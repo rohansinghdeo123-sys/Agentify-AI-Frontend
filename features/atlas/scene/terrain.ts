@@ -10,10 +10,11 @@ function rockShelf(parent: T.Object3D, rocky: T.Material, position: Point, size:
   const colors: number[] = [];
   const uv: number[] = [];
   const indices: number[] = [];
-  const ridges = Array.from({ length: count }, () => .94 + .12 * random());
-  const stone = new T.Color(0xa29c88);
-  const vegetation = new T.Color(0x839a61);
-  const moss = new T.Color(0x586d47);
+  const ridges = Array.from({ length: count }, () => .95 + .10 * random());
+  const stone = new T.Color(0x98948a);
+  const limestone = new T.Color(0xb2a695);
+  const vegetation = new T.Color(0x78905a);
+  const moss = new T.Color(0x526344);
   const tone = new T.Color();
   const angleOffset = random() * 5;
   const tilt = (random() - .5) * .29;
@@ -25,24 +26,35 @@ function rockShelf(parent: T.Object3D, rocky: T.Material, position: Point, size:
     for (let i = 0; i <= count; i++) {
       const idx = i % count;
       const angle = idx * Math.PI * 2 / count;
-      const erosion = .64 * Math.sin(angle * 5 + angleOffset + elevation * 2.7) +
-        .36 * Math.sin(angle * 11 - elevation * 5 + seed);
-      const seam = .5 + .5 * Math.cos(elevation * 36 + angle * 2 + erosion * 2.5);
-      const fracture = Math.pow(.5 + .5 * Math.cos(angle * 13 + angleOffset + 1.9 * elevation), 13);
+      const erosion = .52 * Math.sin(angle * 5 + angleOffset + elevation * 2.7) +
+        .31 * Math.sin(angle * 9 - elevation * 3.8 + seed) + .17 * Math.sin(angle * 17 + seed);
+      const bed = elevation * 37 + angle * 3 + erosion * 2.5;
+      const seam = .5 + .5 * Math.cos(bed);
+      const incision = Math.cos(angle * 13 + angleOffset + 2.8 * elevation + .7 * Math.sin(angle * 4));
+      const fracture = Math.pow(.5 + .5 * incision, 9);
       const profile = scale * (ridges[idx] + erosion * .08) * (1 + .09 * Math.sin(angle * 3 + seed));
       const edge = layer >= layers.length - 5;
-      const strata = Math.sin(angle * 2 + angleOffset) * .11 + erosion * .072;
+      const strata = Math.sin(angle * 2 + angleOffset) * .096 + erosion * .088;
       const height = size[1] * (elevation + scale * strata * (edge ? .23 : 1)) +
         (random() - .5) * (edge ? .03 : .065) * scale;
       const cut = profile * (1 - fracture * (edge ? .02 : .075));
-      points.push(size[0] * (Math.cos(angle) * cut + elevation * tilt), height, Math.sin(angle) * size[2] * cut);
-      const shade = .86 + random() * .13 + erosion * .12;
+      const localX = size[0] * (Math.cos(angle) * cut + elevation * tilt);
+      const localZ = Math.sin(angle) * size[2] * cut;
+      points.push(localX, height, localZ);
+      const shade = .84 + random() * .12 + erosion * .13;
       const grass = T.MathUtils.smoothstep(elevation, -.26, .028);
-      tone.copy(stone).lerp(moss, grass * .66 + seam * .13).lerp(vegetation, grass * .68);
-      tone.multiplyScalar(shade * (.68 + .32 * T.MathUtils.smoothstep(elevation, -1.1, -.24)) *
-        (.82 + .18 * seam) * (1 - fracture * .13));
+      tone.copy(stone).lerp(limestone, seam * .29).lerp(moss, grass * .72 + seam * .09);
+      tone.lerp(vegetation, grass * .58 * (1 - fracture));
+      tone.multiplyScalar(shade * (.60 + .40 * T.MathUtils.smoothstep(elevation, -1.1, -.24)) *
+        (.77 + .23 * seam) * (1 - fracture * .24));
       colors.push(tone.r, tone.g, tone.b);
-      uv.push(i / count * (size[0] * .82 + 1), elevation * Math.max(1.15, size[1] * .72));
+      // Wrap the cliff face, then project onto the surface of the grassy cap.
+      // Otherwise all the normal and color details pinch at the last ring.
+      const planar = T.MathUtils.smoothstep(elevation, -.10, .015);
+      uv.push(
+        T.MathUtils.lerp(i / count * (size[0] * .82 + 1), .46 * localX + .13 * localZ, planar) + angleOffset * .33,
+        T.MathUtils.lerp(elevation * Math.max(1.15, size[1] * .72) + erosion * .07, .45 * localZ, planar) + angleOffset,
+      );
       if (layer && i) {
         const a = layer * (count + 1) + i;
         indices.push(a, a - count - 2, a - 1, a, a - count - 1, a - count - 2);
@@ -75,14 +87,16 @@ function scatterBoulders(parent: T.Object3D, rocky: T.Material, stones: Boulder[
   const geometry = new T.IcosahedronGeometry(1, 1);
   const positions = geometry.getAttribute("position");
   const colors: number[] = [];
-  const face = new T.Color(0x989180);
-  const moss = new T.Color(0x738451);
+  const face = new T.Color(0xa39d8e);
+  const moss = new T.Color(0x677b4c);
   const tone = new T.Color();
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
     const fracture = .89 + .18 * Math.sin(x * 7.3 + z * 6.2 - y * 4.1) * Math.cos(z * 3.8 + y * 5.1);
     positions.setXYZ(i, x * fracture, y * fracture, z * fracture);
-    tone.copy(face).lerp(moss, T.MathUtils.smoothstep(y, .22, .9));
+    const weathering = .5 + .5 * Math.sin(x * 8.4 + z * 4.2 - y * 2.2);
+    tone.copy(face).lerp(moss, T.MathUtils.smoothstep(y + weathering * .35, .35, 1.2));
+    tone.multiplyScalar(.72 + .20 * weathering + .08 * T.MathUtils.smoothstep(y, -.62, .83));
     colors.push(tone.r, tone.g, tone.b);
   }
   geometry.computeVertexNormals();
@@ -109,13 +123,13 @@ function tree(parent: T.Object3D, p: Palette, foliage: Foliage[], origin: Point,
   const lean = size * (.10 + rng() * .24);
   const bend = root.clone().add(new T.Vector3(Math.cos(angle) * lean * .32, height * .49, Math.sin(angle) * lean * .32));
   const crown = root.clone().add(new T.Vector3(Math.cos(angle) * lean, height, Math.sin(angle) * lean));
-  const tints = pink ? [0x9d6d87, 0xb38497, 0x845d77] :
-    tall ? [0x30634b, 0x437855, 0x2c5948] : [0x457044, 0x65864f, 0x365f3d];
+  const tints = pink ? [0x8a636e, 0xaa818b, 0x7b535e] :
+    tall ? [0x2f5241, 0x557552, 0x2c4e41] : [0x456343, 0x728752, 0x355943];
   const foliageLobe = (center: T.Vector3, width: number, depth: number, orientation: number, tint: number) => {
     foliage.push({
       center,
-      scale: new T.Vector3(size * width, size * depth, size * width * (.78 + rng() * .16)),
-      color: new T.Color(tints[tint]),
+      scale: new T.Vector3(size * width, size * depth, size * width * (.68 + rng() * .24)),
+      color: new T.Color(tints[tint]).multiplyScalar(.91 + .13 * (Math.cos(orientation * 2.9 + seed) * .5 + .5)),
       rotation: orientation,
     });
   };
@@ -149,7 +163,7 @@ function canopyRadius(x: number, y: number, z: number) {
 function outerLeaves(compact: boolean) {
   const random = randomFor(1717);
   const positions: number[] = [], colors: number[] = [], indices: number[] = [];
-  const count = compact ? 28 : 43;
+  const count = compact ? 23 : 40;
   for (let i = 0; i < count; i++) {
     const y = -.61 + 1.59 * (i + random()) / count;
     const angle = i * 2.39996 + random() * .42;
@@ -171,7 +185,8 @@ function outerLeaves(compact: boolean) {
     const offset = positions.length / 3;
     for (const [point, tint] of blade) {
       positions.push(point.x, point.y, point.z);
-      colors.push(tint, tint, tint);
+      const sun = .86 + .16 * T.MathUtils.smoothstep(y, -.38, .95);
+      colors.push(tint * sun, tint, tint * (2 - sun));
     }
     indices.push(offset, offset + 4, offset + 1, offset + 1, offset + 4, offset + 2,
       offset + 2, offset + 4, offset + 3, offset + 3, offset + 4, offset);
@@ -185,7 +200,7 @@ function outerLeaves(compact: boolean) {
 }
 
 function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: { value: number }) {
-  const geometry = new T.IcosahedronGeometry(1, compact ? 2 : 3);
+  const geometry = new T.IcosahedronGeometry(1, 2);
   const positions = geometry.getAttribute("position");
   const colors: number[] = [];
   for (let i = 0; i < positions.count; i++) {
@@ -194,8 +209,9 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: {
     const tips = Math.sin(21 * x - 15 * z + 17 * y) * Math.cos(17 * z + 12 * y);
     const irregularity = canopyRadius(x, y, z);
     positions.setXYZ(i, x * irregularity, y * irregularity, z * irregularity);
-    const shade = .53 + .39 * T.MathUtils.smoothstep(y, -.73, .90) + .12 * lobes + .055 * tips;
-    colors.push(shade, shade, shade);
+    const canopyLight = T.MathUtils.smoothstep(y - x * .50 + z * .33, -.80, 1.04);
+    const shade = .46 + .43 * canopyLight + .11 * lobes + .065 * tips;
+    colors.push(shade * (.88 + .14 * canopyLight), shade, shade * (1.08 - .19 * canopyLight));
   }
   geometry.computeVertexNormals();
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
@@ -234,7 +250,7 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: {
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float atlasLeafLight;")
       .replace("#include <color_fragment>", `
         #include <color_fragment>
-        diffuseColor.rgb *= mix(vec3(.91, .96, .96), vec3(1.12, 1.07, 1.01), atlasLeafLight);
+        diffuseColor.rgb *= mix(vec3(.86, .94, .98), vec3(1.14, 1.08, 1.01), atlasLeafLight);
       `);
   };
   const canopy = new T.InstancedMesh(geometry, foliageMaterial, items.length);

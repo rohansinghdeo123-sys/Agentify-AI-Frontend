@@ -176,7 +176,7 @@ test.describe("login book handoff", () => {
 
   test("the cloud bridge appears on Login while the dashboard and artwork are delayed", async ({ page }) => {
     await mockEmailAccount(page, true);
-    await page.route(/\/atlas\/(?:arrival-cloudscape|cloud-veil)\.webp/, (route) => route.abort());
+    await page.route("**/atlas/arrival-cloudscape.webp", (route) => route.abort());
     let allowDashboard!: () => void;
     const dashboardGate = new Promise<void>((resolve) => { allowDashboard = resolve; });
     await page.route((url) => url.pathname === "/dashboard" && url.searchParams.has("_rsc"), async (route) => {
@@ -191,6 +191,7 @@ test.describe("login book handoff", () => {
     try {
       await emailSubmit(page).click();
       await expect(bridge).toHaveAttribute("data-atlas-arrival", "clouds");
+      await expect(bridge.locator('[data-atlas-cloudscape="arrival"]')).toBeVisible();
       await expect(skip).toBeVisible();
       await expect(page).toHaveURL(/\/login$/);
       await expect(bridge.locator("canvas")).toHaveCount(0);
@@ -212,6 +213,11 @@ test.describe("login book handoff", () => {
       test.setTimeout(150_000);
       const account = await mockEmailAccount(page, true);
       const errors: string[] = [];
+      const oldCloudTextures: string[] = [];
+      page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (/\/atlas\/cloud-(?:crown|ridge|veil)\.webp$/.test(path)) oldCloudTextures.push(path);
+      });
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
         if (message.type() === "error" && /THREE\.|WebGL/.test(message.text())) errors.push(message.text());
@@ -296,6 +302,8 @@ test.describe("login book handoff", () => {
       const canvas = atlas.locator("canvas");
       await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
       await expect(canvas).toBeVisible();
+      expect(await canvas.evaluate((element) =>
+        (element as HTMLCanvasElement).getContext("webgl2")?.getContextAttributes()?.alpha)).toBe(true);
       await expect(root).toHaveAttribute("data-theme", theme);
       await expect(root).toHaveAttribute("data-test-book-bridge", "clouds,clearing");
       await expect(page.locator("[data-atlas-arrival]")).toHaveCount(0);
@@ -311,8 +319,13 @@ test.describe("login book handoff", () => {
       await expect(canvas).toHaveCount(1);
       await expect(root).not.toHaveAttribute("data-test-atlas-canvas-replaced", "true");
       await expect(atlas.getByRole("list", { name: "Explore the learning path" }).getByRole("button")).toHaveCount(4);
+      const photograph = atlas.locator('[data-atlas-cloudscape="world"]');
+      await expect(photograph).toBeVisible();
+      expect(await photograph.evaluate((element) => getComputedStyle(element, "::before").backgroundImage))
+        .toContain("/atlas/arrival-cloudscape.webp");
       await page.screenshot({ path: testInfo.outputPath("atlas-" + theme + ".png"), animations: "disabled" });
       expect(errors).toEqual([]);
+      expect(oldCloudTextures).toEqual([]);
 
       const timing = await canvas.evaluate((element) => {
         const gl = (element as HTMLCanvasElement).getContext("webgl2");

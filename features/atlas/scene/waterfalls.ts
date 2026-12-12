@@ -80,9 +80,9 @@ const WATER_FRAGMENT = `
     float foam = clamp(ripple * .52 + crest * (.29 + fold * .48) + plume * threads * .37 + .18 * impact, 0., 1.);
     float rim = pow(1. - abs(normalize(vNormal).z), 2.4);
 
-    vec3 trough = mix(vec3(.07,.30,.34), vec3(.13,.39,.43), daylight);
-    vec3 lit = mix(vec3(.42,.78,.82), vec3(.51,.84,.87), daylight);
-    vec3 spume = mix(vec3(.77,.94,.94), vec3(.94,.98,.97), daylight);
+    vec3 trough = mix(vec3(.10,.28,.32), vec3(.18,.36,.40), daylight);
+    vec3 lit = mix(vec3(.48,.70,.77), vec3(.63,.79,.80), daylight);
+    vec3 spume = mix(vec3(.77,.89,.93), vec3(.95,.97,.93), daylight);
     vec3 water = mix(trough, lit, clamp(.16 + body * .43 + fold * .21 + rim * .33, 0., 1.));
     vec3 color = mix(water, spume, foam + .15 * (1. - foam) * threadsLit);
     color += vec3(.16, .24, .19) * (rim * .21 + crest * .18) * threadsLit;
@@ -186,7 +186,7 @@ function spray(parent: T.Object3D, compact: boolean, waterTime: { value: number 
       void main() {
         float distanceToCenter = length(gl_PointCoord - vec2(.5));
         float alpha = (1. - smoothstep(.04, .49, distanceToCenter)) * opacity;
-        vec3 color = mix(vec3(.40,.75,.79), vec3(.78,.91,.91), daylight);
+        vec3 color = mix(vec3(.46,.70,.77), vec3(.80,.90,.89), daylight);
         gl_FragColor = sRGBTransferEOTF(vec4(color, alpha));
         #include <colorspace_fragment>
       }

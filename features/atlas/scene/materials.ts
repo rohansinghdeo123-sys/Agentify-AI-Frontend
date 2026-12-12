@@ -25,20 +25,22 @@ export function dressAtlas(
   const { rock, stone, paving, cover } = surfaces;
   rock.map = load("rock-color", true);
   stone.map = paving.map = load("stone-color", true);
-  stone.color.setHex(0xcfbda3);
-  paving.color.setHex(0xffedcc);
+  stone.color.setHex(0xd4c2ab);
+  stone.roughness = .85;
+  paving.color.setHex(0xead6b8);
+  paving.roughness = .88;
   cover.map = load("leather-color", true);
   cover.color.setHex(0x14aeae);
   if (!quality.software) {
     rock.normalMap = load("rock-normal");
-    rock.normalScale.setScalar(.78);
+    rock.normalScale.setScalar(.91);
     stone.normalMap = paving.normalMap = load("stone-normal");
-    stone.normalScale.setScalar(.42);
-    paving.normalScale.setScalar(.34);
+    stone.normalScale.setScalar(.48);
+    paving.normalScale.setScalar(.38);
   }
   if (!quality.compact) {
     rock.roughnessMap = rock.aoMap = load("rock-surface");
-    rock.aoMapIntensity = .75;
+    rock.aoMapIntensity = .92;
     cover.normalMap = load("leather-normal");
     cover.normalScale.setScalar(.54);
   }

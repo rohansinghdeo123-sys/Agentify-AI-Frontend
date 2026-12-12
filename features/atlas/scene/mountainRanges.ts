@@ -33,7 +33,8 @@ const ranges: Range[] = [
 ];
 
 function grain(x: number, z: number, seed: number) {
-  const hash = Math.imul(x + seed, 0x1b873593) ^ Math.imul(z, 0x85ebca77);
+  let hash = Math.imul(x ^ seed, 0x1b873593) ^ Math.imul(z, 0x85ebca77);
+  hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d);
   return ((hash ^ (hash >>> 15)) >>> 0) / 4294967296;
 }
 
@@ -49,15 +50,16 @@ function noise(x: number, z: number, seed: number) {
 
 function rangeGeometry(range: Range, compact: boolean) {
   const { width, depth, distant, seed, summits } = range;
-  const columns = compact ? (distant ? 42 : 60) : distant ? 72 : 112;
-  const rows = compact ? (distant ? 23 : 34) : distant ? 38 : 62;
+  const columns = compact ? (distant ? 42 : 64) : distant ? 66 : 104;
+  const rows = compact ? (distant ? 23 : 34) : distant ? 36 : 56;
   const random = randomFor(seed);
   const profiles = summits.map(([x, z, height, rx, rz]) => ({
     x, z, height, rx, rz, phase: random() * Math.PI * 2,
-    skew: (random() - .5) * .64,
+    skew: (random() - .5) * 1.12,
   }));
   const geometry = new T.PlaneGeometry(width, depth, columns, rows).rotateX(-Math.PI / 2);
   const points = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
 
   for (let i = 0; i < points.count; i++) {
     const vx = points.getX(i);
@@ -65,63 +67,61 @@ function rangeGeometry(range: Range, compact: boolean) {
     const x = vx * 2 / width;
     const z = vz * 2 / depth;
     const exit = T.MathUtils.smoothstep(Math.min(1 - Math.abs(x), 1 - Math.abs(z)), 0, .19);
-    const coarse = noise(vx * .28, vz * .28, seed);
-    const fractured = noise(vx * .86 + coarse, vz * .73, seed + 17);
-    const fine = noise(vx * 2.4, vz * 2.4, seed + 49);
+    const coarse = noise(vx * .19, vz * .17, seed);
+    const fractured = noise(vx * .67 + coarse, vz * .61, seed + 17);
+    const warpX = (coarse - .5) * .11;
+    const warpZ = (noise(vx * .22, vz * .23, seed + 49) - .5) * .14;
     let elevation = 0;
 
     for (const peak of profiles) {
-      const dz = (z - peak.z) / peak.rz;
-      const dx = (x - peak.x) / peak.rx + dz * peak.skew;
+      const dz = (z + warpZ - peak.z) / peak.rz;
+      const dx = (x + warpX - peak.x) / peak.rx + dz * peak.skew;
       const angle = Math.atan2(dz, dx);
-      const radius = Math.hypot(dx, dz);
-      // Angular buttresses continue down the mountain and split into smaller spurs at the base.
-      const fold = .17 * Math.cos(5 * angle + peak.phase - 1.6 * radius) +
-        .12 * Math.sin(8 * angle + 2.7 * radius) + .066 * Math.cos(13 * angle + peak.phase);
-      const slope = 1 - radius / (1 + fold + (coarse - .5) * .22);
+      const radius = .76 * Math.hypot(dx, dz) + .24 * (Math.abs(dx) + .65 * Math.abs(dz));
+      // Long ribs follow each crest. Irregular gullies split the ribs on the steep faces.
+      const folds = .21 * Math.cos(4 * angle + peak.phase - 1.2 * radius) +
+        .09 * Math.sin(7 * angle + 2.7 * radius) + .05 * Math.cos(11 * angle + 2 * peak.phase);
+      const slope = 1 - radius / (1 + folds + (coarse - .5) * .27);
       if (slope <= 0) continue;
-      const steepness = 1.08 + .32 * Math.cos(angle + peak.phase);
-      const relief = peak.height * Math.pow(slope, steepness) + Math.sin(radius * 23 + coarse * 5) * .48 * radius;
-      const saddle = Math.max(1.7 - Math.abs(elevation - relief), 0) / 1.7;
-      elevation = Math.max(elevation, relief) + saddle * saddle * .425;
+      const face = .5 + .5 * Math.cos(angle + peak.phase);
+      const relief = peak.height * Math.pow(slope, .68 + face * .80);
+      const saddle = Math.max(1.45 - Math.abs(elevation - relief), 0) / 1.45;
+      elevation = Math.max(elevation, relief) + saddle * saddle * .38;
     }
 
-    const foothill = T.MathUtils.smoothstep(elevation, .0, 5);
-    const erosion = (coarse - .5) * 1.9 + (fractured - .5) * 1.62 + (fine - .5) * .42;
-    const drainage = 1 - Math.abs(2 * noise(vx * .37 + coarse * 2.4, vz * .28, seed + 73) - 1);
-    const gullies = T.MathUtils.smoothstep(drainage, .64, .98) * fractured * (distant ? .66 : 1.5);
-    // Break the nearer slopes into irregular ledges where an exposed layer
-    // meets the hillside. The distant ridges retain a softer silhouette.
-    const bedding = elevation * 2.35 + vx * .86 - vz * .44 + fractured * .8;
-    const seam = bedding - Math.floor(bedding);
-    const ledge = (T.MathUtils.smoothstep(seam, .34, .76) - seam) *
-      T.MathUtils.smoothstep(fractured, .18, .83) * (distant ? .12 : .48);
-    points.setY(i, (elevation + (erosion + ledge - gullies) * foothill) * exit - 1.8 * (1 - exit));
+    const exposed = T.MathUtils.smoothstep(elevation, 1.2, 6);
+    const drainage = noise(vx * .53 + vz * .21 + coarse * 1.7, vz * .19, seed + 73);
+    const gullies = T.MathUtils.smoothstep(drainage, .56, .95) * (distant ? .90 : 2.1);
+    const bedding = elevation * 1.34 + vx * .45 - vz * .29 + coarse * 1.6;
+    const strata = T.MathUtils.smoothstep(fractured, .20, .76) * Math.sin(bedding) * (distant ? .21 : .55);
+    const scree = (noise(vx * 1.21, vz * 1.09, seed + 34) - .5) * (distant ? .49 : .66);
+    const erosion = (coarse - .5) * 2 + (fractured - .5) * 1.36 + strata + scree - gullies;
+    const y = (elevation + erosion * exposed) * exit - 1.8 * (1 - exit);
+    points.setY(i, y);
+    uv.setXY(i, .073 * vx + .028 * vz + seed * .03, .074 * y - .061 * vz + .012 * vx);
   }
 
   geometry.computeVertexNormals();
   const normals = geometry.attributes.normal;
   const colors = new Float32Array(points.count * 4);
-  const shale = new T.Color(distant ? 0x3a5862 : 0x24333a);
-  const exposed = new T.Color(distant ? 0x647882 : 0x73817c);
-  const lichen = new T.Color(distant ? 0x45625b : 0x516756);
-  const quartz = new T.Color(distant ? 0x879da3 : 0xb1a992);
+  const shadeSlate = new T.Color(distant ? 0x475e65 : 0x37474d);
+  const sunlitSlate = new T.Color(distant ? 0x939e9f : 0x9a9b8c);
+  const lichen = new T.Color(distant ? 0x68817c : 0x667158);
+  const quartz = new T.Color(distant ? 0xa7b7b5 : 0xb9b29e);
   const shade = new T.Color();
   for (let i = 0; i < points.count; i++) {
     const x = points.getX(i);
     const y = points.getY(i);
     const z = points.getZ(i);
-    const slope = 1 - normals.getY(i);
-    const mineral = noise(x * .48 + y * .56, z * .44 - y * .2, seed + 21);
-    const ledges = (.5 + .5 * Math.sin(y * 2.4 + x * .53 + z * .26 + mineral * 2.5)) ** 3;
-    const relief = .09 + .21 * mineral + .31 * ledges + .16 * slope;
-    const moss = T.MathUtils.smoothstep(normals.getY(i), .48, .96) *
-      T.MathUtils.smoothstep(mineral, .47, .89) * (1 - T.MathUtils.smoothstep(y, 9, 15));
-    shade.copy(shale).lerp(exposed, relief).lerp(lichen, moss * .62);
-    const crest = T.MathUtils.smoothstep(y, 7, 16) *
-      T.MathUtils.smoothstep(-normals.getX(i), -.17, .62);
-    shade.lerp(quartz, crest * (.065 + .16 * ledges));
-    shade.multiplyScalar(.82 + mineral * .22 + .15 * T.MathUtils.smoothstep(y, 5, 15));
+    const mineral = noise(x * .34 + y * .44, z * .37 - y * .2, seed + 21);
+    const strata = (.5 + .5 * Math.sin(y * 2.14 + x * .47 - z * .31 + 2.9 * mineral)) ** 4;
+    const incident = -.53 * normals.getX(i) + .70 * normals.getY(i) + .48 * normals.getZ(i);
+    const sun = T.MathUtils.smoothstep(incident, -.12, .96);
+    const moss = T.MathUtils.smoothstep(normals.getY(i), .42, .91) *
+      T.MathUtils.smoothstep(mineral, .49, .85) * (1 - T.MathUtils.smoothstep(y, 8, 13));
+    shade.copy(shadeSlate).lerp(sunlitSlate, .14 + sun * .76).lerp(lichen, moss * .47);
+    shade.lerp(quartz, sun * strata * T.MathUtils.smoothstep(y, 4, 15) * .36);
+    shade.multiplyScalar(.78 + mineral * .31 + .13 * T.MathUtils.smoothstep(y, 4, 15));
     shade.toArray(colors, i * 4);
     // Let the lowest slopes dissolve into the valley rather than ending as a flat mesh edge.
     colors[i * 4 + 3] = T.MathUtils.smoothstep(y, .8, distant ? 5.7 : 4.5);
@@ -130,48 +130,48 @@ function rangeGeometry(range: Range, compact: boolean) {
   return geometry;
 }
 
-function stoneMaterial(compact: boolean) {
-  const stone = new T.MeshStandardMaterial({
-    vertexColors: true, roughness: .96, transparent: true, alphaTest: .012,
-  });
-  if (compact) return stone;
-
-  // Keep close-range rock grain sharp without downloading extra texture maps.
+function stoneMaterial(daylight: { value: number }, map: T.Texture, patch: T.Vector4) {
+  // The terrain faces carry their own diffuse lighting. Sample a fully opaque
+  // cliff patch from the photographic ridge artwork for the mineral detail.
+  const stone = new T.MeshBasicMaterial({ map, vertexColors: true, transparent: true, alphaTest: .015, toneMapped: false });
   stone.onBeforeCompile = (shader) => {
-    shader.vertexShader = `varying vec3 vMountainStone;\n${shader.vertexShader}`.replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\n vMountainStone = position;",
-    );
+    shader.uniforms.atlasMountainDaylight = daylight;
+    shader.uniforms.atlasMountainPatch = { value: patch };
     shader.fragmentShader = `
-      varying vec3 vMountainStone;
-      float stoneNoise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        vec4 q = fract(sin(vec4(dot(i, vec2(19.7,47.1))) +
-          vec4(0.0,19.7,47.1,66.8)) * 47823.17);
-        return mix(mix(q.x,q.y,f.x),mix(q.z,q.w,f.x),f.y);
-      }
+      uniform float atlasMountainDaylight;
+      uniform vec4 atlasMountainPatch;
       ${shader.fragmentShader}
     `.replace("#include <color_fragment>", `
       #include <color_fragment>
-      vec2 stoneFace = vec2(vMountainStone.x + vMountainStone.z * .47,
-        vMountainStone.y + .27 * vMountainStone.z);
-      float flecks = stoneNoise(stoneFace * 16.0);
-      float grains = stoneNoise(stoneFace * 5.0 + flecks * .3);
-      float beds = sin(dot(vMountainStone, vec3(-.8, 12.9, 1.1)) + grains * 2.6);
-      float layer = mix(.5 + .5 * beds, .5, smoothstep(.15, 1.8, fwidth(beds)));
-      vec2 footprint = fwidth(stoneFace);
-      float detail = 1. - smoothstep(.035, .12, max(footprint.x, footprint.y));
-      diffuseColor.rgb *= .85 + .14 * grains + .17 * layer + .065 * (flecks - .5) * detail;
-    `);
+      diffuseColor.rgb *= mix(vec3(.43, .63, .75), vec3(1.08, 1.04, .99), atlasMountainDaylight);
+    `).replace("#include <map_fragment>", `
+      #ifdef USE_MAP
+        vec2 slope = 1. - abs(2. * fract(vMapUv * .5) - 1.);
+        vec3 stone = texture2D(map, atlasMountainPatch.xy + atlasMountainPatch.zw * slope).rgb;
+        float mineral = dot(stone, vec3(.2126, .7152, .0722));
+        float exposure = pow(clamp(mineral * 6.5, 0., 1.), .72);
+        diffuseColor.rgb *= mix(.32, 1.31, exposure);
+      #endif
+    `).replace("#include <fog_fragment>", T.ShaderChunk.fog_fragment.replaceAll("vFogDepth", "(vFogDepth * .84)"));
   };
   return stone;
 }
 
-export function addMountainRanges(near: T.Object3D, distant: T.Object3D, compact: boolean) {
-  const material = stoneMaterial(compact);
+export function addMountainRanges(
+  near: T.Object3D,
+  distant: T.Object3D,
+  compact: boolean,
+  daylight = { value: 0 },
+  redraw: () => void = () => {},
+) {
+  const rock = new T.TextureLoader().load("/atlas/arrival-ridges.webp", redraw);
+  rock.colorSpace = T.SRGBColorSpace;
+  rock.anisotropy = compact ? 2 : 4;
+  const leftMaterial = stoneMaterial(daylight, rock, new T.Vector4(.021, .024, .232, .274));
+  const rightMaterial = stoneMaterial(daylight, rock, new T.Vector4(.734, .024, .252, .282));
   const slopes = ranges.map((range) => {
-    const mountain = mesh(range.distant ? distant : near, rangeGeometry(range, compact), material, range.position);
+    const mountain = mesh(range.distant ? distant : near, rangeGeometry(range, compact),
+      range.position[0] < 0 ? leftMaterial : rightMaterial, range.position);
     mountain.name = range.distant ? "Distant mountain range" : "Slate mountain range";
     // Mountains contribute depth bounds before the see-through cloud banks.
     mountain.renderOrder = -4;

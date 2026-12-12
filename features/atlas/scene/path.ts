@@ -115,8 +115,8 @@ export function pathway(parent: T.Object3D, p: Palette) {
   const paving = p.parchment.clone();
   paving.color.set(0xc3a676);
   paving.emissive.set(0xe3d4a7);
-  paving.emissiveIntensity = .13;
-  paving.roughness = .65;
+  paving.emissiveIntensity = .055;
+  paving.roughness = .76;
   paving.side = T.DoubleSide;
   paving.onBeforeCompile = (shader) => {
     shader.vertexShader = "varying vec2 vPaverUv;\n" + shader.vertexShader.replace(
@@ -132,10 +132,10 @@ export function pathway(parent: T.Object3D, p: Palette) {
       vec2 lines = 1. - smoothstep(vec2(.021), vec2(.021) + pixel, distanceToJoint);
       lines *= 1. - smoothstep(vec2(.18), vec2(.52), pixel);
       float joint = max(lines.x, lines.y);
-      float stoneTone = .91 + .16 * fract(sin(dot(floor(course), vec2(8.09, 45.13))) * 4321.17);
-      float bevel = (1. - smoothstep(.019, .037 + pixel.y, abs(distanceToJoint.y - .056))) * .12;
+      float stoneTone = .87 + .22 * fract(sin(dot(floor(course), vec2(8.09, 45.13))) * 4321.17);
+      float bevel = (1. - smoothstep(.019, .037 + pixel.y, abs(distanceToJoint.y - .056))) * .09;
       float railContact = smoothstep(.37, .5, abs(vPaverUv.x - .5));
-      diffuseColor.rgb *= stoneTone * (1. - .29 * joint - .20 * railContact + bevel);
+      diffuseColor.rgb *= stoneTone * (1. - .34 * joint - .24 * railContact + bevel);
     `);
   };
   mesh(group, ribbon(curve, -.76, .76, .023), paving);

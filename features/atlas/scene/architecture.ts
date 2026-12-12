@@ -29,7 +29,11 @@ function arch(group: T.Object3D, material: T.Material, radius: number, thick: nu
     .absarc(0, 0, outer, Math.PI, 0, true).lineTo(outer, -lift)
     .lineTo(radius, -lift).lineTo(radius, 0)
     .absarc(0, 0, radius, 0, Math.PI, false).lineTo(-radius, -lift).closePath();
-  return mesh(group, new T.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 22 }), material, point);
+  const carvedEdge = radius >= .5 && depth >= .18;
+  return mesh(group, new T.ExtrudeGeometry(shape, {
+    depth, curveSegments: carvedEdge ? 16 : 12, bevelEnabled: carvedEdge,
+    bevelSize: .018, bevelThickness: .016, bevelSegments: 1,
+  }), material, point);
 }
 
 function lantern(group: T.Object3D, p: Palette, point: Point, size = 1) {

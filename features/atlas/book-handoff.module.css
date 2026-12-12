@@ -5,69 +5,26 @@
   overflow: hidden;
   isolation: isolate;
   pointer-events: none;
-  background: #abc7c2;
 }
 
-.sky, .cloudFar, .cloudNear {
+.mist {
   position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.sky {
-  background:
-    linear-gradient(165deg, #fef1d824, #c1e4dd22 50%, #38747755),
-    url("/atlas/arrival-cloudscape.webp") center 55% / cover no-repeat,
-    radial-gradient(ellipse at 50% 58%, #e6f2ee, #819e9a 65%, #335f5f);
-}
-
-.cloudFar {
   inset: -12%;
-  opacity: .85;
   background:
-    url("/atlas/cloud-veil.webp") -10% 5% / 77% 65% no-repeat,
-    url("/atlas/cloud-veil.webp") 112% 41% / 67% 63% no-repeat;
-  animation: far-clouds 2.6s cubic-bezier(.19,.62,.28,1) both;
+    radial-gradient(ellipse at 69% 70%, #e1ece3ae, transparent 48%),
+    radial-gradient(ellipse at 32% 82%, #c8e0ddae, transparent 53%);
+  animation: arrival-mist 2.2s cubic-bezier(.2,.58,.32,1) both;
 }
 
-.cloudNear {
-  inset: -16%;
-  opacity: .88;
+:global([data-theme="dark"]) .mist {
   background:
-    url("/atlas/cloud-veil.webp") -10% 106% / 92% 69% no-repeat,
-    url("/atlas/cloud-veil.webp") 118% 103% / 80% 77% no-repeat;
-  animation: near-clouds 2.1s cubic-bezier(.16,.63,.28,1) both;
+    radial-gradient(ellipse at 69% 70%, #a0c1c883, transparent 48%),
+    radial-gradient(ellipse at 32% 82%, #7297a478, transparent 53%);
 }
 
-@keyframes far-clouds {
-  from { transform: translate3d(-6%, -8%, 0) scale(1.025); }
-  to { transform: translate3d(2%, 0, 0) scale(1.08); }
-}
-
-@keyframes near-clouds {
-  from { transform: translate3d(9%, 12%, 0) scale(1.11); }
-  to { transform: translate3d(-4%, 3%, 0) scale(1.17); }
-}
-
-:global([data-theme="dark"]) .portal { background: #254b53; }
-:global([data-theme="dark"]) .sky {
-  background-image:
-    linear-gradient(155deg, #103c4e52, #102f4c70 54%, #041c2eb8),
-    url("/atlas/arrival-cloudscape.webp"),
-    radial-gradient(ellipse at 50% 58%, #618c8e, #264e55 68%, #0b252b);
-}
-:global([data-theme="dark"]) .cloudFar,
-:global([data-theme="dark"]) .cloudNear { opacity: .65; }
-
-.portal[data-economy] .sky { background: radial-gradient(ellipse at 50% 52%, #e5eee6, #719a96 76%, #446c67); }
-.portal[data-economy] :is(.cloudFar, .cloudNear) { background: none; }
-:global([data-theme="dark"]) .portal[data-economy] .sky {
-  background: radial-gradient(ellipse at 50% 52%, #5b8e91, #274e56 70%, #102832);
-}
-
-@media (orientation: portrait) {
-  .cloudFar { background-size: 130% 60%, 116% 68%; }
-  .cloudNear { background-size: 150% 58%, 129% 72%; }
+@keyframes arrival-mist {
+  from { transform: translate3d(6%, 13%, 0) scale(1.04); opacity: .92; }
+  to { transform: translate3d(-3%, 3%, 0) scale(1.09); opacity: .56; }
 }
 
 .skip {

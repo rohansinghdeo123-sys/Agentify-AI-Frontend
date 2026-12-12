@@ -53,10 +53,15 @@ function makeFocusPass(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.Pers
     uniforms,
     vertexShader: BokehShader.vertexShader,
     fragmentShader: BokehShader.fragmentShader.replace("gl_FragColor.a = 1.0;", `
-      gl_FragColor.a = 1.0;
+      // The render target stores premultiplied color. Correct the color in
+      // straight alpha, then premultiply again for the browser compositor.
+      gl_FragColor.rgb /= max(gl_FragColor.a, .0001);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      #include <premultiplied_alpha_fragment>
     `),
+    blending: T.NoBlending,
+    premultipliedAlpha: true,
     depthTest: false,
     depthWrite: false,
   });
@@ -107,10 +112,11 @@ function makeEnvironment(renderer: T.WebGLRenderer) {
 function batchStaticPieces(group: T.Group) {
   group.updateMatrixWorld(true);
   const local = group.matrixWorld.clone().invert();
+  const transform = new T.Matrix4();
   const buckets = new Map<string, T.Mesh[]>();
   group.traverse((object) => {
     if (!(object instanceof T.Mesh) || object instanceof T.InstancedMesh) return;
-    if (!(object.material instanceof T.MeshStandardMaterial) || object.material.transparent) return;
+    if (!(object.material instanceof T.MeshStandardMaterial) || object.material.transparent || object.morphTargetInfluences) return;
     const geometry = object.geometry as T.BufferGeometry;
     const key = object.material.uuid + ":" + Object.keys(geometry.attributes).sort().join(",");
     const bucket = buckets.get(key) ?? [];
@@ -120,10 +126,16 @@ function batchStaticPieces(group: T.Group) {
 
   for (const meshes of buckets.values()) {
     if (meshes.length < 3) continue;
+    const indexed = meshes.some((object) => object.geometry.index !== null);
     const parts = meshes.map((object) => {
-      const source = object.geometry as T.BufferGeometry;
-      const part = source.index ? source.toNonIndexed() : source.clone();
-      return part.applyMatrix4(local.clone().multiply(object.matrixWorld));
+      const part = object.geometry.clone();
+      if (indexed && !part.index) {
+        const count = part.attributes.position.count;
+        const indices = count > 65_535 ? new Uint32Array(count) : new Uint16Array(count);
+        for (let i = 0; i < count; i++) indices[i] = i;
+        part.setIndex(new T.BufferAttribute(indices, 1));
+      }
+      return part.applyMatrix4(transform.multiplyMatrices(local, object.matrixWorld));
     });
     const combined = mergeGeometries(parts);
     parts.forEach((part) => part.dispose());
@@ -133,6 +145,7 @@ function batchStaticPieces(group: T.Group) {
       object.geometry.dispose();
     }
     const batch = new T.Mesh(combined, meshes[0].material);
+    batch.matrixAutoUpdate = false;
     batch.castShadow = true;
     batch.receiveShadow = true;
     group.add(batch);
@@ -145,7 +158,7 @@ export function createAtlas(
   onAvailabilityChange: (available: boolean) => void,
   journey: JourneyOptions,
 ): AtlasRuntime {
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
   const gl = renderer.getContext();
   const viewportLimit = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
   const maxBufferSide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number, viewportLimit[0], viewportLimit[1]);
@@ -153,7 +166,7 @@ export function createAtlas(
   const gpu = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "";
   const software = /swiftshader|llvmpipe|software rasterizer/i.test(gpu);
   const compact = software || matchMedia("(pointer: coarse)").matches || surface.clientWidth < 900;
-  renderer.setClearColor(0x021f24);
+  renderer.setClearColor(0, 0);
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
@@ -289,10 +302,15 @@ export function createAtlas(
   let masteredAt: number | null = null;
   let introElapsed: number | null = null;
   let introStarts: { x: number; y: number }[] | null = null;
+  let introSweep = NaN;
+  let introFocus = NaN;
+  let introDistance = NaN;
   let lastMotionFrame = 0;
   const motionQuality = { level: 0, slowFrames: 0, stableFrames: 0 };
   let motionScale = 1;
   let labelsDirty = true;
+  const positions = anchors.map((_, index) => ({ index, x: 0, y: 0 }));
+  const markerStyles = anchors.map(() => ({ x: NaN, y: NaN, reveal: NaN, glow: NaN }));
   let warming = true;
   let introRequested = false;
   let warmupTimer: number | undefined;
@@ -304,7 +322,8 @@ export function createAtlas(
   let pinWidth = 0;
   let pinHeight = 0;
   let profileRise = 1;
-  let resolution = 0;
+  let shadowProfile = 0;
+  let motionResolution = Infinity;
   let orbiting = false;
   let flight: { elapsed: number; fromEye: T.Vector3; fromTarget: T.Vector3; toEye: T.Vector3; toTarget: T.Vector3 } | null = null;
   let press: { id: number; x: number; y: number } | null = null;
@@ -373,6 +392,7 @@ export function createAtlas(
     spine.unfold(1, 1);
     air.setBookPassage(null, 0);
     revealEnvironment(atlasBookEntrance(ATLAS_BOOK_ENTRANCE_MS));
+    labelsDirty = true;
   }
 
   function applyIntro(elapsed: number, moveCamera = true) {
@@ -380,6 +400,10 @@ export function createAtlas(
     if (!moveCamera) return;
     const sweep = T.MathUtils.smootherstep(progress, .12, .96);
     const framing = atlasIntroFraming(elapsed, sweep);
+    if (introSweep === sweep && introFocus === framing.focus && introDistance === framing.distance) return;
+    introSweep = sweep;
+    introFocus = framing.focus;
+    introDistance = framing.distance;
     camera.position.lerpVectors(introEye, homeEye, sweep);
     camera.position.y += Math.sin(Math.PI * sweep) * 1.25;
     target.lerpVectors(introTarget, homeTarget, sweep);
@@ -388,6 +412,7 @@ export function createAtlas(
     target.y += framing.focus * (camera.aspect <= .58 ? .85 : 1.05);
     camera.position.sub(target).multiplyScalar(framing.distance).add(target);
     camera.lookAt(target);
+    labelsDirty = true;
   }
 
   function draw(now: number) {
@@ -407,7 +432,7 @@ export function createAtlas(
         settleBookEntrance();
         markCinematicPhase("markers");
         introElapsed = ATLAS_REVEAL_MS;
-        renderer.shadowMap.needsUpdate = true;
+        renderer.shadowMap.needsUpdate ||= shadowProfile !== profileRise;
       }
       if (introElapsed >= ATLAS_INTRO_MS) finishIntro();
       else if (introElapsed < 0) applyBookEntrance(ATLAS_BOOK_ENTRANCE_MS + introElapsed);
@@ -419,6 +444,7 @@ export function createAtlas(
       camera.position.lerpVectors(flight.fromEye, flight.toEye, time);
       target.lerpVectors(flight.fromTarget, flight.toTarget, time);
       camera.lookAt(target);
+      labelsDirty = true;
       if (time === 1) {
         flight = null;
         if (selected === -1) {
@@ -455,8 +481,10 @@ export function createAtlas(
         : marker?.stage === "landed" ? Math.max(strength, marker.glow) : .12;
       const energy = T.MathUtils.lerp(landmarkEnergy[index], arrival, lightEase);
       landmarkEnergy[index] = energy;
-      haven.setLighting(energy, atmosphereTime, air.daylight.value > 0);
-      lamps[index].intensity = 15 + 21 * energy;
+      if (world.visible) {
+        haven.setLighting(energy, atmosphereTime, air.daylight.value > 0);
+        lamps[index].intensity = 15 + 21 * energy;
+      }
     });
     try {
       syncResolution(introMoving || flight !== null || orbiting);
@@ -471,7 +499,7 @@ export function createAtlas(
       renderFailed();
       return;
     }
-    if (markerFrames || (introElapsed === null && (moving || labelsDirty))) projectLabels(markerFrames);
+    if (markerFrames || (introElapsed === null && labelsDirty)) projectLabels(markerFrames);
     if (introElapsed !== null || flight || orbiting || now < ambienceUntil) {
       invalidate();
     } else if (atmospheric && !queued) {
@@ -481,12 +509,14 @@ export function createAtlas(
   }
 
   function renderScene() {
+    const updatesShadows = renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate;
     if (focusPass && selected >= 0 && !flight && !reduced) {
       camera.getWorldDirection(viewDirection);
       focusPass.render(projected.subVectors(centers[selected], camera.position).dot(viewDirection));
     } else {
       renderer.render(scene, camera);
     }
+    if (updatesShadows) shadowProfile = introElapsed === null || introElapsed >= ATLAS_REVEAL_MS ? profileRise : 0;
   }
 
   function renderFailed() {
@@ -496,38 +526,26 @@ export function createAtlas(
     onAvailabilityChange(false);
   }
 
-  function projectLabels(intro: ReturnType<typeof atlasIntroMarker>[] | null = null) {
-    if (!intro) labelsDirty = false;
-    if (intro && !introStarts) {
-      const tray = labels[0]?.parentElement;
-      if (!tray || surface.parentElement?.dataset.atlas !== "ready" || !surface.parentElement.dataset.intro) return;
-      // Layout offsets ignore the animated translation applied to each marker.
-      introStarts = labels.map((label) => ({
-        x: tray.offsetLeft + (label ? label.offsetLeft + label.offsetWidth / 2 : 0),
-        y: tray.offsetTop + (label ? label.offsetTop + label.offsetHeight / 2 : 0),
-      }));
-    }
+  function updateLabelPositions() {
+    labelsDirty = false;
     camera.updateMatrixWorld();
     world.updateWorldMatrix(true, false);
-    const positions: { index: number; x: number; y: number }[] = [];
     const edgeX = pinWidth / 2 + 10;
     const minY = Math.min(130, height * .31) + pinHeight / 2;
     const maxY = height - 44;
     const labelSpacing = pinHeight + 6;
     const narrowOverview = width / height <= .58 && selected < 0;
-    for (let i = 0; i < anchors.length; i++) {
-      projected.copy(anchors[i]).applyMatrix4(world.matrixWorld).project(camera);
-      const examBesidePortal = narrowOverview && DESTINATIONS[i].id === "exam";
+    for (const point of positions) {
+      const { index } = point;
+      projected.copy(anchors[index]).applyMatrix4(world.matrixWorld).project(camera);
+      const examBesidePortal = narrowOverview && DESTINATIONS[index].id === "exam";
       const shiftX = examBesidePortal ? pinWidth / 2 + 25 : 0;
-      const shiftY = examBesidePortal ? -17 : narrowOverview && DESTINATIONS[i].id === "revision" ? 22 : 8;
-      positions.push({
-        index: i,
-        x: T.MathUtils.clamp((projected.x + 1) * width / 2 - shiftX, edgeX, width - edgeX),
-        y: T.MathUtils.clamp((1 - projected.y) * height / 2 + shiftY, minY, maxY),
-      });
+      const shiftY = examBesidePortal ? -17 : narrowOverview && DESTINATIONS[index].id === "revision" ? 22 : 8;
+      point.x = T.MathUtils.clamp((projected.x + 1) * width / 2 - shiftX, edgeX, width - edgeX);
+      point.y = T.MathUtils.clamp((1 - projected.y) * height / 2 + shiftY, minY, maxY);
     }
     if (selected < 0) {
-      positions.sort((a, b) => a.y - b.y);
+      positions.sort((a, b) => a.y - b.y || a.index - b.index);
       for (const [i, point] of positions.entries()) {
         for (let before = 0; before < i; before++) {
           const other = positions[before];
@@ -543,6 +561,21 @@ export function createAtlas(
         }
       }
     }
+  }
+
+  function projectLabels(intro: ReturnType<typeof atlasIntroMarker>[] | null = null) {
+    if (intro && !introStarts) {
+      const tray = labels[0]?.parentElement;
+      if (!tray || surface.parentElement?.dataset.atlas !== "ready" || !surface.parentElement.dataset.intro) return;
+      // Layout offsets ignore the animated translation applied to each marker.
+      const left = tray.offsetLeft;
+      const top = tray.offsetTop;
+      introStarts = labels.map((label) => ({
+        x: left + (label ? label.offsetLeft + label.offsetWidth / 2 : 0),
+        y: top + (label ? label.offsetTop + label.offsetHeight / 2 : 0),
+      }));
+    }
+    if (labelsDirty) updateLabelPositions();
     for (const { index, x, y } of positions) {
       const label = labels[index];
       if (!label) continue;
@@ -552,10 +585,19 @@ export function createAtlas(
         if (label.dataset.introStage !== frame.stage) label.dataset.introStage = frame.stage;
         if (frame.stage === "waiting") continue;
         const lift = Math.sin(Math.PI * frame.travel) * Math.min(42, Math.abs(y - start.y) * .16 + 8);
-        label.style.setProperty("--intro-x", (x - start.x) * frame.travel + "px");
-        label.style.setProperty("--intro-y", (y - start.y) * frame.travel - lift + "px");
-        label.style.setProperty("--intro-reveal", String(Math.min(1, frame.travel * 12)));
-        label.style.setProperty("--intro-glow", Math.round(frame.glow * 32) + "%");
+        const dx = (x - start.x) * frame.travel;
+        const dy = (y - start.y) * frame.travel - lift;
+        const reveal = Math.min(1, frame.travel * 12);
+        const glow = Math.round(frame.glow * 32);
+        const cache = markerStyles[index];
+        if (cache.x !== dx) label.style.setProperty("--intro-x", dx + "px");
+        if (cache.y !== dy) label.style.setProperty("--intro-y", dy + "px");
+        if (cache.reveal !== reveal) label.style.setProperty("--intro-reveal", String(reveal));
+        if (cache.glow !== glow) label.style.setProperty("--intro-glow", glow + "%");
+        cache.x = dx;
+        cache.y = dy;
+        cache.reveal = reveal;
+        cache.glow = glow;
       } else {
         label.style.setProperty("--atlas-x", x + "px");
         label.style.setProperty("--atlas-y", y + "px");
@@ -570,10 +612,12 @@ export function createAtlas(
 
   function syncResolution(moving: boolean) {
     if (!width || !height) return;
-    const ratio = atlasPixelRatio(width, height, devicePixelRatio, maxBufferSide,
+    const desired = atlasPixelRatio(width, height, devicePixelRatio, maxBufferSide,
       { software, compact: coarse, moving, motionScale });
-    if (ratio === resolution) return;
-    resolution = ratio;
+    // Avoid enlarging the buffer repeatedly as frame times fluctuate during a shot.
+    motionResolution = moving ? Math.min(motionResolution, desired) : Infinity;
+    const ratio = moving ? motionResolution : desired;
+    if (canvas.width === Math.floor(width * ratio) && canvas.height === Math.floor(height * ratio)) return;
     renderer.setDrawingBufferSize(width, height, ratio);
   }
 
@@ -583,6 +627,7 @@ export function createAtlas(
     if (!width || !height) return;
     labelsDirty = true;
     introStarts = null;
+    introSweep = NaN;
     pinWidth = labels[0]?.offsetWidth || 120;
     pinHeight = labels[0]?.offsetHeight || 48;
     const framing = overviewCamera(width, height);
@@ -601,7 +646,7 @@ export function createAtlas(
     camera.fov = framing.fov;
     camera.updateProjectionMatrix();
     coarse = matchMedia("(pointer: coarse)").matches || width < 900;
-    resolution = 0;
+    motionResolution = Infinity;
     if (coarse && focusPass) {
       focusPass.dispose();
       focusPass = undefined;
@@ -645,8 +690,10 @@ export function createAtlas(
     previousOverview = null;
     introElapsed = -ATLAS_BOOK_ENTRANCE_MS;
     introStarts = null;
-    for (const label of labels) {
+    introSweep = NaN;
+    for (const [index, label] of labels.entries()) {
       if (!label) continue;
+      markerStyles[index] = { x: NaN, y: NaN, reveal: NaN, glow: NaN };
       delete label.dataset.introStage;
       label.style.removeProperty("--intro-x");
       label.style.removeProperty("--intro-y");
@@ -663,7 +710,6 @@ export function createAtlas(
   function finishIntro(moveCamera = true) {
     introRequested = false;
     if (introElapsed === null) return;
-    const alreadySettled = introElapsed >= ATLAS_REVEAL_MS;
     settleBookEntrance();
     delete surface.dataset.atlasCinematic;
     introElapsed = null;
@@ -671,7 +717,7 @@ export function createAtlas(
     lastMotionFrame = 0;
     applyIntro(ATLAS_INTRO_MS, moveCamera);
     updateLandmarkBounds();
-    if (!alreadySettled) renderer.shadowMap.needsUpdate = true;
+    renderer.shadowMap.needsUpdate ||= shadowProfile !== profileRise;
     if (moveCamera) enterOrbit();
     projectLabels();
     invalidate();
@@ -884,6 +930,7 @@ export function createAtlas(
           renderer.setRenderTarget(warmTarget);
           try {
             renderer.render(scene, camera);
+            shadowProfile = profileRise;
           } finally {
             renderer.setRenderTarget(null);
             warmTarget.dispose();
@@ -903,6 +950,7 @@ export function createAtlas(
     environment?.dispose();
     environment = software || reflection ? null : makeEnvironment(renderer);
     scene.environment = reflection ?? environment?.texture ?? null;
+    shadowProfile = 0;
     renderer.shadowMap.needsUpdate = true;
     paused = false;
     onAvailabilityChange(true);
