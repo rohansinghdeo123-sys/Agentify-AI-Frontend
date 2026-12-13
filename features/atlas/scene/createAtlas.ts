@@ -177,7 +177,7 @@ export function createAtlas(
   canvas.setAttribute("aria-hidden", "true");
 
   const scene = new T.Scene();
-  scene.fog = new T.FogExp2(0x265855, .012);
+  scene.fog = new T.FogExp2(0x345861, .012);
   const reflection = !software && journey.packedReflections ? atlasReflectionTexture(journey.packedReflections) : null;
   let environment = software || reflection ? null : makeEnvironment(renderer);
   scene.environment = reflection ?? environment?.texture ?? null;
@@ -221,6 +221,7 @@ export function createAtlas(
   scene.add(world);
   world.add(entranceLights);
   const islands = terrain(world, p, compact, air.daylight);
+  air.wrapIslands(world);
   for (const { point, width } of islands.waterfallBases) air.mist(world, point, width);
   const spine = book(scene, p, !compact);
   const bookRest = spine.group.position.clone();
@@ -486,7 +487,7 @@ export function createAtlas(
       }
     });
     try {
-      syncResolution(introMoving || flight !== null || orbiting);
+      syncResolution(introMoving || flight !== null || orbiting, introMoving && world.visible);
       renderScene();
       if (!presented) {
         presented = true;
@@ -609,10 +610,10 @@ export function createAtlas(
     if (!warming && !disposed && !paused && !document.hidden && !queued) queued = requestAnimationFrame(draw);
   }
 
-  function syncResolution(moving: boolean) {
+  function syncResolution(moving: boolean, worldReveal: boolean) {
     if (!width || !height) return;
     const desired = atlasPixelRatio(width, height, devicePixelRatio, maxBufferSide,
-      { software, compact: coarse, moving, motionScale });
+      { software, compact: coarse, moving, motionScale, worldReveal });
     // Avoid enlarging the buffer repeatedly as frame times fluctuate during a shot.
     motionResolution = moving ? Math.min(motionResolution, desired) : Infinity;
     const ratio = moving ? motionResolution : desired;
@@ -842,7 +843,7 @@ export function createAtlas(
     fill.intensity = daylight ? 1.65 : 1.18;
     fill.color.setHex(daylight ? 0xfcfff2 : 0xa5ece5);
     fill.groundColor.setHex(daylight ? 0x77afa0 : 0x244441);
-    scene.fog!.color.setHex(daylight ? 0xbddbd2 : 0x265855);
+    scene.fog!.color.setHex(daylight ? 0xbddbd2 : 0x345861);
     key.color.setHex(daylight ? 0xffe5b7 : 0xffd29b);
     spine.cover.color.setHex(daylight ? 0x309684 : 0x208d80);
     renderer.toneMappingExposure = daylight ? 1.09 : 1.02;

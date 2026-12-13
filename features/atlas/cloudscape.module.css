@@ -29,10 +29,11 @@
 }
 
 :global([data-theme="dark"]) .cloudscape {
-  background: linear-gradient(150deg, #254c59, #173d49 62%, #0a242f);
-  --cloud-color: linear-gradient(171deg, #091e30bd 0%, #102c3d72 32%, #092b3759 60%, #0620319e);
-  --cloud-sunlight: #a9d8dc42;
-  --cloud-glow: #9bcfd326;
+  background: linear-gradient(150deg, #244756, #12343f 62%, #071f2b);
+  --cloud-color: linear-gradient(171deg,
+    #061825bd 0%, #0c293b78 31%, #1640474d 51%, #0a343c65 72%, #051d2cbf 100%);
+  --cloud-sunlight: #c9edde4a;
+  --cloud-glow: #87cfc62e;
 }
 
 .cloudscape[data-economy]::before,

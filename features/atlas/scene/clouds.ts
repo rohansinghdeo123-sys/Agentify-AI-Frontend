@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { Point } from "./layout";
+import { DESTINATIONS, type Point } from "./layout";
 
 // Each bank samples a different part of the arrival photograph. The sky
 // itself stays behind the scene at CSS resolution throughout the transition.
@@ -11,13 +11,6 @@ const slices = {
 } as const;
 type Slice = keyof typeof slices;
 type Bank = [slice: Slice, point: Point, width: number, height: number, opacity: number];
-
-const MID_DISTANCE_BANKS: Bank[] = [
-  ["left", [-27, 1.2, -24], 27, 9, .48],
-  ["right", [25, 1.6, -22], 27, 9, .49],
-  ["valley", [-13, -3.5, -9], 24, 7, .40],
-  ["rim", [14, -3.8, -7], 23, 7, .40],
-];
 
 const WIDE_BANKS: Bank[] = [
   ["left", [-19, -5.4, 5], 25, 9.2, .53],
@@ -36,7 +29,8 @@ const PORTRAIT_BANKS: Bank[] = [
 
 export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) {
   const sprites: { material: T.SpriteMaterial; opacity: number }[] = [];
-  const clock = { value: 0 };
+  const cloudOffset = { value: new T.Vector2() };
+  let lastTime = -1;
   let loaded = false;
   let complete!: () => void;
   const textures = new Promise<void>((resolve) => { complete = resolve; });
@@ -62,8 +56,8 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
   let daylight = false;
 
   function light(material: T.SpriteMaterial, opacity: number) {
-    material.color.setHex(daylight ? 0xffffff : 0xa0bdcc);
-    material.opacity = opacity;
+    material.color.setHex(daylight ? 0xffffff : 0xa6cbd0);
+    material.opacity = opacity * (daylight ? 1 : 1.06);
   }
 
   function place([slice, point, width, height, opacity]: Bank, parent: T.Object3D) {
@@ -74,17 +68,18 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
     const crop = { value: new T.Vector4(...slices[slice]) };
     material.onBeforeCompile = (shader) => {
       shader.uniforms.cloudCrop = crop;
-      shader.uniforms.cloudClock = clock;
-      shader.fragmentShader = "uniform vec4 cloudCrop;\nuniform float cloudClock;\n" + shader.fragmentShader.replace(
+      shader.uniforms.cloudOffset = cloudOffset;
+      shader.fragmentShader = "uniform vec4 cloudCrop;\nuniform vec2 cloudOffset;\n" + shader.fragmentShader.replace(
         "#include <map_fragment>",
         `
           #ifdef USE_MAP
             vec2 p = vMapUv;
             vec2 border = min(p, 1. - p);
+            vec2 radius = (p - .5) * vec2(1.1, .94);
             float feather = smoothstep(.0, .21, min(border.x, border.y))
-              * (1. - smoothstep(.29, .59, length((p - .5) * vec2(1.1, .94))));
-            vec2 drift = sin(p.yx * vec2(8., 6.) + cloudClock * vec2(.29, -.22));
-            vec2 sampleUv = cloudCrop.xy + (p + drift * .012) * cloudCrop.zw;
+              * (1. - smoothstep(.0841, .3481, dot(radius, radius)));
+            if (feather * diffuseColor.a < .012) discard;
+            vec2 sampleUv = cloudCrop.xy + (p + cloudOffset) * cloudCrop.zw;
             vec3 photo = texture2D(map, sampleUv).rgb;
             float density = dot(photo, vec3(.2126, .7152, .0722));
             diffuseColor *= vec4(photo, feather * smoothstep(.028, .56, density));
@@ -102,7 +97,6 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
   }
 
   const drifting = [
-    ...MID_DISTANCE_BANKS.map((bank) => place(bank, group)),
     ...WIDE_BANKS.map((bank) => place(bank, wide)),
     ...PORTRAIT_BANKS.map((bank) => place(bank, portrait)),
   ].map((sprite, index) => ({ sprite, center: sprite.position.clone(), phase: index * 1.71 }));
@@ -112,6 +106,7 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
     sprite: place([side < 0 ? "rim" : "left", [0, 0, 0], 13, 4.9, .84], wake),
   }));
   const sprays: { sprite: T.Sprite; x: number; y: number; width: number }[] = [];
+  const islandBanks: { sprite: T.Sprite; x: number; y: number; phase: number }[] = [];
 
   function updateLighting() {
     for (const { material, opacity } of sprites) light(material, opacity);
@@ -136,9 +131,10 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
       dirty = true;
     },
     moveClouds(time: number) {
-      if (!dirty && clock.value === time) return;
+      if (!dirty && lastTime === time) return;
       dirty = false;
-      clock.value = time;
+      lastTime = time;
+      cloudOffset.value.set(.012 * Math.sin(time * .29), .012 * Math.sin(time * .22));
       for (const { sprite, center, phase } of drifting) {
         if (!sprite.parent?.visible) continue;
         const wave = phase + time * .19;
@@ -166,6 +162,26 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
         sprite.position.y = y + .07 * Math.sin(wave * .58);
         sprite.material.opacity = .37 + .10 * Math.sin(wave * .63);
       }
+      for (const { sprite, x, y, phase } of islandBanks) {
+        const wave = time * .27 + phase;
+        sprite.position.x = x + .53 * Math.sin(wave);
+        sprite.position.y = y + .16 * Math.cos(wave);
+      }
+    },
+    wrapIslands(parent: T.Object3D) {
+      DESTINATIONS.forEach(({ shelf, size }, index) => {
+        const [x, y, z] = shelf;
+        const [radiusX, depth, radiusZ] = size;
+        const side = index % 2 ? -1 : 1;
+        // Place the mist at cliff height so rock can occlude it from behind while
+        // the front edge drifts across the lower rock and the waterfall spray.
+        const sprite = place([
+          side < 0 ? "left" : "rim",
+          [x + side * .32 * radiusX, y - depth * .87, z + radiusZ * .95],
+          radiusX * 2.9, depth * .94, .50,
+        ], parent);
+        islandBanks.push({ sprite, x: sprite.position.x, y: sprite.position.y, phase: 1.8 * index });
+      });
     },
     mist(parent: T.Object3D, [x, y, z]: Point, width: number) {
       const sprite = place(["valley", [x, y - .17, z + .13], width * (compact ? 2.6 : 3.3), .96, .43], parent);

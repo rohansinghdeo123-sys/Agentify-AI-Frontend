@@ -69,6 +69,14 @@ describe("Atlas presentation", () => {
     expect(atlasPixelRatio(1920, 872, 1, 8192, { ...quality, moving: false })).toBe(1);
   });
 
+  it("budgets for the world reveal immediately and restores full detail at rest", () => {
+    const quality = { software: false, compact: false, moving: true, motionScale: 1, worldReveal: true };
+    expect(atlasPixelRatio(1366, 768, 1, 8192, quality)).toBeCloseTo(.82);
+    expect(atlasPixelRatio(1366, 768, 1, 8192, { ...quality, moving: false })).toBe(1);
+    expect(atlasPixelRatio(1366, 768, 1, 8192, { ...quality, motionScale: .3 })).toBeCloseTo(.56);
+    expect(atlasPixelRatio(393, 690, 1, 8192, quality)).toBe(1);
+  });
+
   it("reduces motion resolution after sustained slow frames and gradually restores it", () => {
     const quality = { level: 0, slowFrames: 0, stableFrames: 0 };
     for (let frame = 0; frame < 7; frame++) sampleAtlasMotion(quality, 28);
