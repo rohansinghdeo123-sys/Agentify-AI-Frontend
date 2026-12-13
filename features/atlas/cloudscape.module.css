@@ -5,6 +5,8 @@
   pointer-events: none;
   background: linear-gradient(150deg, #d7e3db, #83a5a8 62%, #426977);
   --cloud-color: linear-gradient(158deg, #fff2d91a, #c9e0dc13 47%, #224a5737);
+  --cloud-sunlight: #fff0ca54;
+  --cloud-glow: #fff9dd26;
 }
 
 .cloudscape::before {
@@ -12,22 +14,43 @@
   position: absolute;
   inset: -2%;
   background: var(--cloud-color), url("/atlas/arrival-cloudscape.webp") center 46% / cover no-repeat;
-  animation: cloudscape-drift 44s ease-in-out infinite alternate;
+  animation: cloudscape-drift 30s ease-in-out infinite alternate;
+}
+
+.cloudscape::after {
+  content: "";
+  position: absolute;
+  inset: -9%;
+  background:
+    radial-gradient(ellipse at 34% 0%, var(--cloud-sunlight), transparent 51%),
+    linear-gradient(121deg, transparent 21%, var(--cloud-glow) 38%, transparent 64%);
+  opacity: .55;
+  animation: cloudscape-light 21s ease-in-out infinite alternate;
 }
 
 :global([data-theme="dark"]) .cloudscape {
   background: linear-gradient(150deg, #254c59, #173d49 62%, #0a242f);
   --cloud-color: linear-gradient(171deg, #091e30bd 0%, #102c3d72 32%, #092b3759 60%, #0620319e);
+  --cloud-sunlight: #a9d8dc42;
+  --cloud-glow: #9bcfd326;
 }
 
-.cloudscape[data-economy]::before { background: none; animation: none; }
+.cloudscape[data-economy]::before,
+.cloudscape[data-economy]::after { content: none; animation: none; }
 
 @keyframes cloudscape-drift {
-  from { transform: translate3d(-.5%, .25%, 0); }
-  to { transform: translate3d(1%, -.85%, 0); }
+  from { transform: translate3d(-.5%, .25%, 0) scale(1); }
+  to { transform: translate3d(1.35%, -1.2%, 0) scale(1.05); }
 }
 
-:global(html[data-motion="reduced"]) .cloudscape::before { animation: none; }
+@keyframes cloudscape-light {
+  from { transform: translate3d(-3%, -1%, 0); opacity: .44; }
+  to { transform: translate3d(4%, 2%, 0); opacity: .80; }
+}
+
+:global(html[data-motion="reduced"]) .cloudscape::before,
+:global(html[data-motion="reduced"]) .cloudscape::after { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .cloudscape::before { animation: none; }
+  .cloudscape::before,
+  .cloudscape::after { animation: none; }
 }

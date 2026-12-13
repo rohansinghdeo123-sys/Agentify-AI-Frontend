@@ -342,7 +342,6 @@ export function createAtlas(
   }
 
   function revealEnvironment(reveal: ReturnType<typeof atlasBookEntrance>) {
-    air.setEntrance(1, reveal.distantRidges, reveal.nearRidges);
     const rise = reveal.islands;
     world.visible = rise > 0;
     world.scale.set(1, profileRise, 1);
@@ -382,7 +381,7 @@ export function createAtlas(
       bookRest.z + 2.5 * approach,
     ).add(bookCenter).sub(rotatedCenter);
     revealEnvironment(cue);
-    air.setBookPassage(bookCenter.copy(rotatedCenter).add(spine.group.position), cue.wake);
+    air.setBookPassage(bookCenter.copy(rotatedCenter).multiplyScalar(1 - cue.cover).add(spine.group.position), cue.wake);
     applyIntro(ATLAS_REVEAL_MS * cue.view);
   }
 

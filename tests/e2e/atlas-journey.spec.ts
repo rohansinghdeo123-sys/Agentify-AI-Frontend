@@ -148,10 +148,16 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
   await expect(analytics).toHaveAttribute("href", "/dashboard/analytics");
   await expect(analytics).toHaveCSS("color", "rgb(23, 32, 51)");
   await expect(insights.getByRole("link", { name: "Global Rankings" })).toHaveAttribute("href", "/dashboard/rankings");
+  const cloudscape = scene.locator('[data-atlas-cloudscape="world"]');
+  const cloudPosition = () => cloudscape.evaluate((layer) => getComputedStyle(layer, "::before").transform);
+  const firstCloudPosition = await cloudPosition();
+  await expect.poll(cloudPosition).not.toBe(firstCloudPosition);
   await page.screenshot({ path: testInfo.outputPath("atlas-light.png") });
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(replay).toHaveCount(0);
+  await expect.poll(() => cloudscape.evaluate((layer) => ["::before", "::after"]
+    .map((part) => getComputedStyle(layer, part).animationName))).toEqual(["none", "none"]);
   if (isMobile) {
     const viewport = page.viewportSize()!;
     await page.setViewportSize({ width: 320, height: 620 });

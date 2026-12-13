@@ -17,16 +17,16 @@ function easeBetween(elapsed: number, start: number, end: number) {
 
 export function atlasBookEntrance(elapsed: number) {
   const phase = elapsed < 1030 ? "rise" : elapsed < 1260 ? "settle"
-    : elapsed < 1530 ? "opening" : elapsed < 2120 ? "mountains" : "world";
+    : elapsed < 2120 ? "opening" : "world";
+  const liftWake = easeBetween(elapsed, 190, 720) * (1 - easeBetween(elapsed, 1030, 1570));
+  const openingWake = .58 * easeBetween(elapsed, 1510, 1860) * (1 - easeBetween(elapsed, 2040, 2700));
   return {
     phase,
     lift: easeBetween(elapsed, 120, 1260),
     tilt: easeBetween(elapsed, 330, 1260),
     cover: easeBetween(elapsed, 1260, 2340),
     page: easeBetween(elapsed, 1610, 2510),
-    wake: easeBetween(elapsed, 190, 720) * (1 - easeBetween(elapsed, 1030, 1570)),
-    distantRidges: easeBetween(elapsed, 1530, 2600),
-    nearRidges: easeBetween(elapsed, 1780, 2850),
+    wake: Math.max(liftWake, openingWake),
     islands: easeBetween(elapsed, 2120, 3060),
     road: easeBetween(elapsed, 2310, ATLAS_BOOK_ENTRANCE_MS),
     view: easeBetween(elapsed, 2020, ATLAS_BOOK_ENTRANCE_MS),

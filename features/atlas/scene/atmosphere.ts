@@ -1,7 +1,6 @@
 import * as T from "three";
 import { mesh, randomFor } from "./primitives";
 import { clouds } from "./clouds";
-import { addMountainRanges } from "./mountainRanges";
 
 const waterVertex = `
   varying vec3 world;
@@ -34,7 +33,7 @@ const waterFragment = `
 
 export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void) {
   const group = new T.Group();
-  group.name = "Atmosphere and mountain ranges";
+  group.name = "Atlas atmosphere";
   parent.add(group);
   const daylight = { value: 0 };
   const waterTime = { value: 0 };
@@ -44,11 +43,6 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   }), [0, -.76, 4]);
   water.rotation.x = -Math.PI / 2;
   water.renderOrder = -1;
-  const mountains = new T.Group();
-  const distantMountains = new T.Group();
-  group.add(mountains, distantMountains);
-  const raiseMountainRanges = addMountainRanges(mountains, distantMountains, compact, daylight, redraw);
-
   const cloudLayer = clouds(group, compact, redraw);
 
   // The established sky pattern is independent of the cloud bank count.
@@ -72,10 +66,6 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
     daylight,
     starField,
     waterTime,
-    setEntrance(clouds: number, distant: number, near: number) {
-      cloudLayer.setCloudEntrance(clouds);
-      raiseMountainRanges(distant, near);
-    },
     ...cloudLayer,
   };
 }

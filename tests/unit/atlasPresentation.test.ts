@@ -24,19 +24,18 @@ describe("Atlas presentation", () => {
     expect(atlasIntroMarker(ATLAS_INTRO_MS, 3)).toEqual({ stage: "landed", travel: 1, glow: 0 });
   });
 
-  it("settles the closed book before the hinge moves and raises mountains before the islands", () => {
-    expect(atlasBookEntrance(0)).toMatchObject({ lift: 0, cover: 0, wake: 0, distantRidges: 0 });
+  it("settles the closed book before the hinge moves and sends mist outward before the islands rise", () => {
+    expect(atlasBookEntrance(0)).toMatchObject({ lift: 0, cover: 0, wake: 0 });
     expect(atlasBookEntrance(700)).toMatchObject({ phase: "rise", cover: 0, page: 0, islands: 0 });
     expect(atlasBookEntrance(700).wake).toBeGreaterThan(.8);
-    expect(atlasBookEntrance(1260)).toMatchObject({ lift: 1, tilt: 1, cover: 0, distantRidges: 0 });
-    const distant = atlasBookEntrance(1660);
-    expect(distant).toMatchObject({ phase: "mountains", nearRidges: 0, islands: 0, wake: 0 });
-    expect(distant.cover).toBeGreaterThan(0);
-    expect(distant.distantRidges).toBeGreaterThan(0);
-    expect(atlasBookEntrance(1950).nearRidges).toBeGreaterThan(0);
+    expect(atlasBookEntrance(1260)).toMatchObject({ lift: 1, tilt: 1, cover: 0 });
+    const opening = atlasBookEntrance(1860);
+    expect(opening).toMatchObject({ phase: "opening", islands: 0 });
+    expect(opening.cover).toBeGreaterThan(0);
+    expect(opening.wake).toBeGreaterThan(.5);
     expect(atlasBookEntrance(2280)).toMatchObject({ phase: "world", road: 0 });
     expect(atlasBookEntrance(ATLAS_BOOK_ENTRANCE_MS)).toMatchObject({
-      distantRidges: 1, nearRidges: 1, islands: 1, road: 1, cover: 1, page: 1, view: 1,
+      islands: 1, road: 1, cover: 1, page: 1, view: 1, wake: 0,
     });
   });
 

@@ -213,10 +213,10 @@ test.describe("login book handoff", () => {
       test.setTimeout(150_000);
       const account = await mockEmailAccount(page, true);
       const errors: string[] = [];
-      const oldCloudTextures: string[] = [];
+      const retiredScenery: string[] = [];
       page.on("request", (request) => {
         const path = new URL(request.url()).pathname;
-        if (/\/atlas\/cloud-(?:crown|ridge|veil)\.webp$/.test(path)) oldCloudTextures.push(path);
+        if (/\/atlas\/(?:cloud-(?:crown|ridge|veil)|arrival-ridges)\.webp$/.test(path)) retiredScenery.push(path);
       });
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
@@ -313,7 +313,7 @@ test.describe("login book handoff", () => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height - 36 });
       }
       await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible({ timeout: 65_000 });
-      await expect(root).toHaveAttribute("data-test-book-stages", "rise,settle,opening,mountains,world,markers");
+      await expect(root).toHaveAttribute("data-test-book-stages", "rise,settle,opening,world,markers");
       await expect(root).toHaveAttribute("data-test-book-markers",
         "planning:traveling,planning:landed,study:traveling,study:landed,revision:traveling,revision:landed,exam:traveling,exam:landed");
       await expect(canvas).toHaveCount(1);
@@ -325,7 +325,7 @@ test.describe("login book handoff", () => {
         .toContain("/atlas/arrival-cloudscape.webp");
       await page.screenshot({ path: testInfo.outputPath("atlas-" + theme + ".png"), animations: "disabled" });
       expect(errors).toEqual([]);
-      expect(oldCloudTextures).toEqual([]);
+      expect(retiredScenery).toEqual([]);
 
       const timing = await canvas.evaluate((element) => {
         const gl = (element as HTMLCanvasElement).getContext("webgl2");

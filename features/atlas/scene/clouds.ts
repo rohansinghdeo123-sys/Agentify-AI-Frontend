@@ -12,9 +12,9 @@ const slices = {
 type Slice = keyof typeof slices;
 type Bank = [slice: Slice, point: Point, width: number, height: number, opacity: number];
 
-const RIDGE_BANKS: Bank[] = [
-  ["left", [-32, -.6, -24], 27, 9, .52],
-  ["right", [28, .9, -22], 27, 9, .52],
+const MID_DISTANCE_BANKS: Bank[] = [
+  ["left", [-27, 1.2, -24], 27, 9, .48],
+  ["right", [25, 1.6, -22], 27, 9, .49],
   ["valley", [-13, -3.5, -9], 24, 7, .40],
   ["rim", [14, -3.8, -7], 23, 7, .40],
 ];
@@ -60,11 +60,10 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
   let passageStrength = 0;
   let dirty = true;
   let daylight = false;
-  let entrance = 1;
 
   function light(material: T.SpriteMaterial, opacity: number) {
     material.color.setHex(daylight ? 0xffffff : 0xa0bdcc);
-    material.opacity = opacity * entrance;
+    material.opacity = opacity;
   }
 
   function place([slice, point, width, height, opacity]: Bank, parent: T.Object3D) {
@@ -103,7 +102,7 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
   }
 
   const drifting = [
-    ...RIDGE_BANKS.map((bank) => place(bank, group)),
+    ...MID_DISTANCE_BANKS.map((bank) => place(bank, group)),
     ...WIDE_BANKS.map((bank) => place(bank, wide)),
     ...PORTRAIT_BANKS.map((bank) => place(bank, portrait)),
   ].map((sprite, index) => ({ sprite, center: sprite.position.clone(), phase: index * 1.71 }));
@@ -122,12 +121,6 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
     textures,
     setCloudDaylight(lightMode: boolean) {
       daylight = lightMode;
-      updateLighting();
-      dirty = true;
-    },
-    setCloudEntrance(progress: number) {
-      if (entrance === progress) return;
-      entrance = progress;
       updateLighting();
       dirty = true;
     },
@@ -164,14 +157,14 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
           sprite.position.set(passage.x + side * (4.3 + spread * 3.7 + billow),
             passage.y - 2.6 - spread * 1.1, passage.z + 1.7);
           sprite.scale.x = 13 + spread * 3.6;
-          sprite.material.opacity = passageStrength * .84 * entrance;
+          sprite.material.opacity = passageStrength * .84;
         }
       }
       for (const { sprite, x, y, width } of sprays) {
         const wave = time * 1.25 + x;
         sprite.position.x = x + width * .15 * Math.sin(wave);
         sprite.position.y = y + .07 * Math.sin(wave * .58);
-        sprite.material.opacity = entrance * (.37 + .10 * Math.sin(wave * .63));
+        sprite.material.opacity = .37 + .10 * Math.sin(wave * .63);
       }
     },
     mist(parent: T.Object3D, [x, y, z]: Point, width: number) {
