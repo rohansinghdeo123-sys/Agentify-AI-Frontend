@@ -1,8 +1,10 @@
 import * as T from "three";
 import { DESTINATIONS, type Point } from "./layout";
+import { cloudFlowGLSL, createCloudField } from "./cloudField";
+import { createCloudSky } from "./cloudSky";
 
-// Each bank samples a different part of the arrival photograph. The sky
-// itself stays behind the scene at CSS resolution throughout the transition.
+// Different photographic samples stretch the same sky into the scene at
+// different depths. The shared weather field advects and shades every sample.
 const slices = {
   left: [.001, .30, .35, .52],
   right: [.65, .37, .34, .56],
@@ -27,20 +29,26 @@ const PORTRAIT_BANKS: Bank[] = [
   ["right", [7, -8.3, 13.5], 18, 8.6, .64],
 ];
 
-export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) {
+export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, wind: { value: T.Vector2 }) {
   const sprites: { material: T.SpriteMaterial; opacity: number }[] = [];
-  const cloudOffset = { value: new T.Vector2() };
+  const field = createCloudField(wind);
+  const cloudDaylight = { value: 0 };
+  const point = new T.Vector3();
   let lastTime = -1;
   let loaded = false;
   let complete!: () => void;
   const textures = new Promise<void>((resolve) => { complete = resolve; });
   const map = new T.TextureLoader().load("/atlas/arrival-cloudscape.webp", () => {
     loaded = true;
+    sky.mesh.visible = true;
     for (const { material } of sprites) material.visible = true;
     complete();
     redraw();
   }, undefined, complete);
   map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = compact ? 1 : 4;
+  const sky = createCloudSky(map, field, compact);
+  group.add(sky.mesh);
 
   const wide = new T.Group();
   const portrait = new T.Group();
@@ -66,10 +74,13 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
       alphaTest: .012, fog: false, toneMapped: false,
     });
     const crop = { value: new T.Vector4(...slices[slice]) };
+    const origin = { value: new T.Vector2(point[0] * .037, point[2] * .037 + point[1] * .02) };
     material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, field.uniforms);
       shader.uniforms.cloudCrop = crop;
-      shader.uniforms.cloudOffset = cloudOffset;
-      shader.fragmentShader = "uniform vec4 cloudCrop;\nuniform vec2 cloudOffset;\n" + shader.fragmentShader.replace(
+      shader.uniforms.cloudOrigin = origin;
+      shader.uniforms.cloudDaylight = cloudDaylight;
+      shader.fragmentShader = `uniform vec4 cloudCrop;\nuniform vec2 cloudOrigin;\nuniform float cloudDaylight;\n${cloudFlowGLSL}\n` + shader.fragmentShader.replace(
         "#include <map_fragment>",
         `
           #ifdef USE_MAP
@@ -79,10 +90,17 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
             float feather = smoothstep(.0, .21, min(border.x, border.y))
               * (1. - smoothstep(.0841, .3481, dot(radius, radius)));
             if (feather * diffuseColor.a < .012) discard;
-            vec2 sampleUv = cloudCrop.xy + (p + cloudOffset) * cloudCrop.zw;
+            vec3 weather = atlasWeather(cloudOrigin + p * vec2(.54, .32), 1.);
+            vec2 sampleUv = cloudCrop.xy + (p + (weather.rg - .5) * .10) * cloudCrop.zw;
             vec3 photo = texture2D(map, sampleUv).rgb;
             float density = dot(photo, vec3(.2126, .7152, .0722));
-            diffuseColor *= vec4(photo, feather * smoothstep(.028, .56, density));
+            float vapor = smoothstep(.025, .54, density + (weather.b - .52) * .22);
+            // Convert through optical depth so the inner bank remains dense
+            // as its silver edges thin and merge into the surrounding air.
+            float opacity = 1. - exp2(-1.7 * feather * vapor);
+            float silver = (1. - feather) * vapor * (.48 + weather.g * .52);
+            vec3 scattered = mix(vec3(.22,.39,.46), vec3(.62,.70,.64), cloudDaylight);
+            diffuseColor *= vec4(mix(photo * (.75 + .31 * weather.b), scattered, silver * .28), opacity);
           #endif
         `,
       );
@@ -113,9 +131,13 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
   }
 
   return {
+    field,
+    sky,
     textures,
     setCloudDaylight(lightMode: boolean) {
       daylight = lightMode;
+      cloudDaylight.value = Number(daylight);
+      sky.daylight.value = cloudDaylight.value;
       updateLighting();
       dirty = true;
     },
@@ -130,19 +152,34 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
       passageStrength = center ? strength : 0;
       dirty = true;
     },
-    moveClouds(time: number) {
-      if (!dirty && lastTime === time) return;
+    moveClouds(time: number, delta: number, camera: T.PerspectiveCamera, focus: T.Vector3 | undefined, reduced: boolean) {
+      field.step(time, delta, reduced);
+      const gust = field.uniforms.cloudGust.value;
+      if (!dirty && lastTime === time && gust.z < .005 && !focus) return;
       dirty = false;
       lastTime = time;
-      cloudOffset.value.set(.012 * Math.sin(time * .29), .012 * Math.sin(time * .22));
+      function breeze(parent: T.Object3D, position: T.Vector3, intensity: number) {
+        if (reduced) return 0;
+        point.copy(position).applyMatrix4(parent.matrixWorld);
+        const distance = focus ? point.distanceToSquared(focus) : Infinity;
+        const reveal = intensity * (1 - T.MathUtils.smoothstep(distance, 3, 104));
+        if (gust.z < .005) return reveal;
+        point.project(camera);
+        const local = 1 - T.MathUtils.smoothstep((point.x * .5 + .5 - gust.x) ** 2
+          + (point.y * .5 + .5 - gust.y) ** 2, .005, .16);
+        return reveal + gust.z * local * 1.25;
+      }
+      const [windX, windZ] = wind.value;
       for (const { sprite, center, phase } of drifting) {
         if (!sprite.parent?.visible) continue;
-        const wave = phase + time * .19;
+        const wave = phase + time * .16;
         const push = passageStrength * (1 - T.MathUtils.smoothstep(center.distanceToSquared(passage), 4, 190));
+        const current = Math.sin(wave) + Math.sin(wave * .71 + phase) * .36;
+        const part = breeze(sprite.parent, center, 1.75);
         sprite.position.set(
-          center.x + Math.sin(wave) * .71 + Math.sign(center.x - passage.x) * push * 4.7,
-          center.y + Math.cos(wave * .81) * .31 - push * .7,
-          center.z,
+          center.x + windX * current * 2.75 + part * Math.sign(center.x) + Math.sign(center.x - passage.x) * push * 4.7,
+          center.y + Math.cos(wave * .81) * .40 - (push + part * .18) * .7,
+          center.z + windZ * current * 2.4,
         );
       }
       wake.visible = passageStrength > .005;
@@ -158,14 +195,16 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void) 
       }
       for (const { sprite, x, y, width } of sprays) {
         const wave = time * 1.25 + x;
-        sprite.position.x = x + width * .15 * Math.sin(wave);
+        sprite.position.x = x + windX * width * (.12 + .19 * Math.sin(wave));
         sprite.position.y = y + .07 * Math.sin(wave * .58);
         sprite.material.opacity = .37 + .10 * Math.sin(wave * .63);
       }
       for (const { sprite, x, y, phase } of islandBanks) {
         const wave = time * .27 + phase;
-        sprite.position.x = x + .53 * Math.sin(wave);
-        sprite.position.y = y + .16 * Math.cos(wave);
+        const part = sprite.parent ? breeze(sprite.parent, sprite.position, 1.12) : 0;
+        sprite.position.x = x + windX * Math.sin(wave) + part * (phase % 3.6 ? -1 : 1);
+        sprite.position.y = y + .16 * Math.cos(wave) - part * .72;
+        sprite.material.opacity = (.50 + .067 * Math.sin(wave * .81)) * (1 - Math.min(.38, part * .26));
       }
     },
     wrapIslands(parent: T.Object3D) {

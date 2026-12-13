@@ -97,6 +97,7 @@ async function mockEmailAccount(page: Page, existing = false) {
 
 const nativeWebGL = process.env.PLAYWRIGHT_WEBGL_HARDWARE === "1";
 test.use({ launchOptions: { args: nativeWebGL ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
+if (process.env.PLAYWRIGHT_RECORD_ATLAS === "1") test.use({ video: "on" });
 
 test("a new email account verifies before onboarding and retains the student's full name", async ({ page, isMobile }) => {
   const account = await mockEmailAccount(page);
@@ -229,6 +230,7 @@ test.describe("login book handoff", () => {
         const atlasPhases = new Set<string>();
         const markerPhases = new Set<string>();
         const frameGaps: number[] = [];
+        const framePixels: number[] = [];
         let sceneCanvas: HTMLCanvasElement | null = null;
         let startedSampling = false;
         let lastFrame = 0;
@@ -236,6 +238,7 @@ test.describe("login book handoff", () => {
         function sampleFrame(time: number) {
           if (!document.querySelector("[data-atlas-cinematic]")) return;
           if (lastFrame) frameGaps.push(time - lastFrame);
+          if (sceneCanvas) framePixels.push(sceneCanvas.width * sceneCanvas.height);
           lastFrame = time;
           requestAnimationFrame(sampleFrame);
         }
@@ -265,7 +268,10 @@ test.describe("login book handoff", () => {
           root.dataset.testBookBridge = [...bridgePhases].join(",");
           root.dataset.testBookStages = [...atlasPhases].join(",");
           root.dataset.testBookMarkers = [...markerPhases].join(",");
-          if (!phase && frameGaps.length) root.dataset.testBookFrameGaps = JSON.stringify(frameGaps);
+          if (!phase && frameGaps.length) {
+            root.dataset.testBookFrameGaps = JSON.stringify(frameGaps);
+            root.dataset.testAtlasFramePixels = JSON.stringify(framePixels);
+          }
         });
         observer.observe(document, {
           subtree: true, childList: true, attributes: true,
@@ -302,6 +308,7 @@ test.describe("login book handoff", () => {
       const canvas = atlas.locator("canvas");
       await expect(atlas).toHaveAttribute("data-atlas", "ready", { timeout: 45_000 });
       await expect(canvas).toBeVisible();
+      await expect(canvas).toHaveAttribute("data-atlas-sky", "live");
       expect(await canvas.evaluate((element) =>
         (element as HTMLCanvasElement).getContext("webgl2")?.getContextAttributes()?.alpha)).toBe(true);
       await expect(root).toHaveAttribute("data-theme", theme);
@@ -332,12 +339,17 @@ test.describe("login book handoff", () => {
         const debug = gl?.getExtension("WEBGL_debug_renderer_info");
         const renderer = debug ? gl?.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER);
         const gaps = JSON.parse(document.documentElement.dataset.testBookFrameGaps ?? "[]") as number[];
+        const framePixels = JSON.parse(document.documentElement.dataset.testAtlasFramePixels ?? "[]") as number[];
         gaps.sort((left, right) => left - right);
         return {
           renderer,
           samples: gaps.length,
           medianFrameMs: gaps[Math.floor(gaps.length * .5)],
           p95FrameMs: gaps[Math.floor(gaps.length * .95)],
+          longFrames: gaps.filter((gap) => gap > 50).length,
+          minBufferPixels: Math.min(...framePixels),
+          maxBufferPixels: Math.max(...framePixels),
+          settledBufferPixels: (element as HTMLCanvasElement).width * (element as HTMLCanvasElement).height,
         };
       });
       await testInfo.attach("cinematic-frame-timing", { body: JSON.stringify(timing, null, 2), contentType: "application/json" });

@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { AppIcon } from "@/components/ui/Polished";
+import { syncAtlasCloudscape } from "@/features/atlas/atmosphereClock";
 import { getBookHandoff, loadAtlasScene } from "@/features/atlas/bookHandoff";
 import skyStyles from "@/features/atlas/cloudscape.module.css";
 import type { AtlasOverview, AtlasRuntime } from "@/features/atlas/scene/createAtlas";
@@ -60,6 +61,7 @@ export default function LearningJourney({
   const [reduced, setReduced] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const surface = useRef<HTMLDivElement>(null);
+  const skyLayer = useRef<HTMLDivElement>(null);
   const markers = useRef<(HTMLLIElement | null)[]>([]);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const atlas = useRef<AtlasRuntime | null>(null);
@@ -222,6 +224,7 @@ export default function LearningJourney({
   }, [introKey, returnKey]);
 
   useEffect(() => {
+    if (skyLayer.current && atlasPhase !== "ready") syncAtlasCloudscape(skyLayer.current);
     if (atlasPhase !== "loading") getBookHandoff()?.reveal();
   }, [atlasPhase]);
 
@@ -243,7 +246,7 @@ export default function LearningJourney({
           else closePreview();
         }
       }}>
-      <div className={skyStyles.cloudscape} data-atlas-cloudscape="world" aria-hidden="true" />
+      <div ref={skyLayer} className={skyStyles.cloudscape} data-atlas-cloudscape="world" aria-hidden="true" />
       <h1 id="learning-journey-title" className={styles.title} tabIndex={-1}>Your Learning <em>Journey</em></h1>
       <div ref={surface} className={styles.surface} aria-hidden="true" />
       <div ref={themeShade} className={styles.themeShade} data-atlas-theme-wash aria-hidden="true" />

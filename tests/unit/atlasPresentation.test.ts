@@ -64,16 +64,16 @@ describe("Atlas presentation", () => {
 
   it("starts wide cinematics below native fill cost and restores the native buffer", () => {
     const quality = { software: false, compact: false, moving: true, motionScale: 1 };
-    expect(atlasPixelRatio(1920, 872, 1, 8192, quality)).toBeCloseTo(.81);
+    expect(atlasPixelRatio(1920, 872, 1, 8192, quality)).toBeCloseTo(.75);
     expect(atlasPixelRatio(1280, 720, 1, 8192, quality)).toBe(1);
     expect(atlasPixelRatio(1920, 872, 1, 8192, { ...quality, moving: false })).toBe(1);
   });
 
   it("budgets for the world reveal immediately and restores full detail at rest", () => {
     const quality = { software: false, compact: false, moving: true, motionScale: 1, worldReveal: true };
-    expect(atlasPixelRatio(1366, 768, 1, 8192, quality)).toBeCloseTo(.82);
+    expect(atlasPixelRatio(1366, 768, 1, 8192, quality)).toBeCloseTo(.74);
     expect(atlasPixelRatio(1366, 768, 1, 8192, { ...quality, moving: false })).toBe(1);
-    expect(atlasPixelRatio(1366, 768, 1, 8192, { ...quality, motionScale: .3 })).toBeCloseTo(.56);
+    expect(atlasPixelRatio(1366, 768, 1, 8192, { ...quality, motionScale: .3 })).toBeCloseTo(.53);
     expect(atlasPixelRatio(393, 690, 1, 8192, quality)).toBe(1);
   });
 

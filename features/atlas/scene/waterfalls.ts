@@ -134,7 +134,7 @@ function waterfall(parent: T.Object3D, cascade: Cascade, material: T.Material, i
   stream.rotation.y = angle;
 }
 
-function spray(parent: T.Object3D, compact: boolean, waterTime: { value: number }, daylight: { value: number }) {
+function spray(parent: T.Object3D, compact: boolean, waterTime: { value: number }, daylight: { value: number }, wind: { value: T.Vector2 }) {
   const random = randomFor(613);
   const positions: number[] = [], scattering: number[] = [], axes: number[] = [], phases: number[] = [];
   for (const { lip, width, drop, angle, tributary } of CASCADES) {
@@ -156,10 +156,11 @@ function spray(parent: T.Object3D, compact: boolean, waterTime: { value: number 
   geometry.setAttribute("phase", new T.Float32BufferAttribute(phases, 1));
   const height = { value: 1 };
   const material = new T.ShaderMaterial({
-    uniforms: { time: waterTime, daylight, height },
+    uniforms: { time: waterTime, daylight, height, wind },
     vertexShader: `
       uniform float time;
       uniform float height;
+      uniform vec2 wind;
       attribute vec3 scattering;
       attribute vec2 cascadeAxis;
       attribute float phase;
@@ -173,6 +174,7 @@ function spray(parent: T.Object3D, compact: boolean, waterTime: { value: number 
         point.xz += across * scattering.x * (.42 + age * .9);
         point.y += mix(-age * age * .93, sin(age * 3.14159) * (.26 + scattering.y * .49), base);
         point.xz += outward * age * (.09 + scattering.y * mix(.39, .92, base));
+        point.xz += wind * age * age * mix(.18, 1.11, base);
         vec4 view = modelViewMatrix * vec4(point, 1.);
         gl_Position = projectionMatrix * view;
         float radius = (.017 + scattering.y * .036) * (1. + base * age * .94);
@@ -202,7 +204,7 @@ function spray(parent: T.Object3D, compact: boolean, waterTime: { value: number 
   parent.add(droplets);
 }
 
-export function waterfalls(parent: T.Object3D, compact: boolean, daylight: { value: number }) {
+export function waterfalls(parent: T.Object3D, compact: boolean, daylight: { value: number }, wind: { value: T.Vector2 }) {
   const waterTime = { value: 0 };
   const water = new T.ShaderMaterial({
     vertexShader: WATER_VERTEX,
@@ -214,7 +216,7 @@ export function waterfalls(parent: T.Object3D, compact: boolean, daylight: { val
     forceSinglePass: true,
   });
   CASCADES.forEach((cascade, index) => waterfall(parent, cascade, water, index, compact));
-  spray(parent, compact, waterTime, daylight);
+  spray(parent, compact, waterTime, daylight, wind);
   return {
     waterTime,
     waterfallBases: CASCADES.filter((cascade) => !cascade.tributary).map(({ lip, width, drop, angle }) => ({

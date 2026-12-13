@@ -7,26 +7,6 @@
   pointer-events: none;
 }
 
-.mist {
-  position: absolute;
-  inset: -12%;
-  background:
-    radial-gradient(ellipse at 69% 70%, #e1ece3ae, transparent 48%),
-    radial-gradient(ellipse at 32% 82%, #c8e0ddae, transparent 53%);
-  animation: arrival-mist 2.2s cubic-bezier(.2,.58,.32,1) both;
-}
-
-:global([data-theme="dark"]) .mist {
-  background:
-    radial-gradient(ellipse at 69% 70%, #a0c1c883, transparent 48%),
-    radial-gradient(ellipse at 32% 82%, #7297a478, transparent 53%);
-}
-
-@keyframes arrival-mist {
-  from { transform: translate3d(6%, 13%, 0) scale(1.04); opacity: .92; }
-  to { transform: translate3d(-3%, 3%, 0) scale(1.09); opacity: .56; }
-}
-
 .skip {
   position: absolute;
   inset-inline-start: max(1rem, env(safe-area-inset-left));

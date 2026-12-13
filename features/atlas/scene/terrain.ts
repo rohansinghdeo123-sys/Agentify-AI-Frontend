@@ -199,7 +199,7 @@ function outerLeaves(compact: boolean) {
   return geometry;
 }
 
-function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: { value: number }) {
+function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: { value: number }, direction: { value: T.Vector2 }) {
   const geometry = new T.IcosahedronGeometry(1, 2);
   const positions = geometry.getAttribute("position");
   const colors: number[] = [];
@@ -227,10 +227,12 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: {
   const wind = { value: 0 };
   foliageMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.atlasWind = wind;
+    shader.uniforms.atlasWindDirection = direction;
     shader.uniforms.atlasTerrainReveal = reveal;
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `
       #include <common>
       uniform float atlasWind;
+      uniform vec2 atlasWindDirection;
       uniform float atlasTerrainReveal;
       varying float atlasLeafLight;
     `);
@@ -242,8 +244,12 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: {
         float canopyTip = smoothstep(-.68, .96, position.y);
         float gust = sin(atlasWind * 1.42 + phase);
         float breeze = 1. + .60 * sin(3.14159 * atlasTerrainReveal);
-        transformed.x += canopyTip * breeze * (.121 * gust + .032 * sin(atlasWind * 2.92 + phase + position.z * 4.));
-        transformed.z += canopyTip * breeze * .056 * sin(atlasWind * 1.12 + phase);
+        vec2 windFlow = atlasWindDirection * (.045 + .19 * gust);
+        // Each canopy instance has its own yaw. Project the shared breeze
+        // into its local axes so neighboring trees lean in the same direction.
+        transformed.x += canopyTip * breeze * (dot(normalize(instanceMatrix[0].xz), windFlow)
+          + .032 * sin(atlasWind * 2.92 + phase + position.z * 4.));
+        transformed.z += canopyTip * breeze * dot(normalize(instanceMatrix[2].xz), windFlow);
         atlasLeafLight = canopyTip * (.5 + .5 * gust);
       #endif
     `);
@@ -270,7 +276,7 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: {
   return wind;
 }
 
-export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylight = { value: 0 }) {
+export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylight: { value: number }, windDirection: { value: T.Vector2 }) {
   const group = new T.Group();
   group.name = "Floating islands and forest";
   parent.add(group);
@@ -342,10 +348,10 @@ export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylig
     tree(group, p, crowns, shelfSurface(shelf, x, z, groundRay), size * .77, 258 + i);
   }
   scatterBoulders(group, rough, boulders);
-  const wind = plant(group, crowns, compact, reveal);
+  const wind = plant(group, crowns, compact, reveal, windDirection);
   return {
     group, rock: rough, wind,
     setReveal(progress: number) { reveal.value = progress; },
-    ...waterfalls(group, compact, daylight),
+    ...waterfalls(group, compact, daylight, windDirection),
   };
 }

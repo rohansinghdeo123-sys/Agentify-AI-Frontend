@@ -1,3 +1,4 @@
+import { syncAtlasCloudscape } from "./atmosphereClock";
 import styles from "./book-handoff.module.css";
 import skyStyles from "./cloudscape.module.css";
 
@@ -59,10 +60,8 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void) {
   cloudscape.dataset.atlasCloudscape = "arrival";
   if (economicalConnection()) cloudscape.dataset.economy = "";
   cloudscape.setAttribute("aria-hidden", "true");
-  const mist = document.createElement("div");
-  mist.className = styles.mist;
-  mist.setAttribute("aria-hidden", "true");
-  layer.append(cloudscape, mist);
+  syncAtlasCloudscape(cloudscape);
+  layer.append(cloudscape);
   const skip = document.createElement("button");
   skip.type = "button";
   skip.className = styles.skip;
@@ -122,8 +121,7 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void) {
     reveal() {
       if (!layer.isConnected || revealAnimation || frame) return;
       window.clearTimeout(timeout);
-      // The Atlas has drawn before React makes its surface visible. Keep the cloud
-      // bridge in place through that paint and fade directly onto the live canvas.
+      // Keep the shared cloud view in place through the Atlas's first visible paint.
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (!layer.isConnected) return;

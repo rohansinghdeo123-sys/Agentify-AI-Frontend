@@ -13,6 +13,7 @@ import { atmosphere } from "./atmosphere";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { atlasReflectionTexture } from "./reflections";
+import { atlasAtmosphereTime } from "../atmosphereClock";
 import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasBookEntrance, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
@@ -220,7 +221,7 @@ export function createAtlas(
   const world = new T.Group();
   scene.add(world);
   world.add(entranceLights);
-  const islands = terrain(world, p, compact, air.daylight);
+  const islands = terrain(world, p, compact, air.daylight, air.windDirection);
   air.wrapIslands(world);
   for (const { point, width } of islands.waterfallBases) air.mist(world, point, width);
   const spine = book(scene, p, !compact);
@@ -296,6 +297,7 @@ export function createAtlas(
   const landmarkEnergy = new Float32Array(havens.length);
   let reduced = false;
   let paused = false;
+  let restoring = false;
   let ambienceUntil = 0;
   let ambientTimer = 0;
   let lastFrame = 0;
@@ -334,6 +336,9 @@ export function createAtlas(
   const textures = dressAtlas(renderer,
     { rock: islands.rock, stone: p.stone, paving: road.paving, cover: spine.cover },
     { compact, software }, invalidate);
+  for (const material of [islands.rock, p.stone, road.paving]) air.applyCloudShadows(material);
+  let cloudEmergence = 1;
+  let revealingLandscape = false;
 
   function aim(eye: T.Vector3, look: T.Vector3) {
     camera.position.copy(eye);
@@ -344,6 +349,11 @@ export function createAtlas(
 
   function revealEnvironment(reveal: ReturnType<typeof atlasBookEntrance>) {
     const rise = reveal.islands;
+    cloudEmergence = reveal.lift;
+    // Resize the motion buffer during the book opening, before the full island
+    // geometry first becomes visible and raises the render cost.
+    revealingLandscape = reveal.cover >= .5;
+    air.setWorldReveal(reveal.cover);
     world.visible = rise > 0;
     world.scale.set(1, profileRise, 1);
     world.position.y = -3.2 * (1 - rise);
@@ -453,15 +463,17 @@ export function createAtlas(
         }
       }
     }
-    const atmospheric = !reduced && (interactive || now < ambienceUntil || !software && selected < 0);
+    const atmospheric = !reduced && (interactive || now < ambienceUntil || !software);
     const frameSeconds = Math.min(.072, (now - (lastFrame || now)) / 1000);
-    if (atmospheric) atmosphereTime += frameSeconds;
+    if (!reduced) atmosphereTime = atlasAtmosphereTime(now);
     lastFrame = now;
     islands.waterTime.value = atmosphereTime;
     islands.wind.value = atmosphereTime;
-    air.waterTime.value = atmosphereTime;
+    air.moveLandscape(atmosphereTime);
     road.lightTime.value = atmosphereTime;
-    air.moveClouds(atmosphereTime);
+    camera.updateMatrixWorld();
+    air.moveClouds(atmosphereTime, frameSeconds, camera, centers[selected], reduced);
+    air.sky.update(camera, homeEye, homeTarget, atmosphereTime, cloudEmergence, reduced);
     north.rotation.y = compassAngle + Math.sin(atmosphereTime * .78) * .16;
     distantCompass.rotation.y = north.rotation.y;
     if (masteredAt !== null) {
@@ -487,8 +499,13 @@ export function createAtlas(
       }
     });
     try {
-      syncResolution(introMoving || flight !== null || orbiting, introMoving && world.visible);
+      syncResolution(introMoving || flight !== null || orbiting, introMoving && revealingLandscape);
       renderScene();
+      if (air.sky.mesh.visible && canvas.dataset.atlasSky !== "live") canvas.dataset.atlasSky = "live";
+      if (restoring) {
+        restoring = false;
+        onAvailabilityChange(true);
+      }
       if (!presented) {
         presented = true;
         // The first render may compile shaders while the canvas is still hidden.
@@ -503,8 +520,9 @@ export function createAtlas(
     if (introElapsed !== null || flight || orbiting || now < ambienceUntil) {
       invalidate();
     } else if (atmospheric && !queued) {
-      // Let the ambient scene breathe at a lower rate once the camera settles.
-      ambientTimer = window.setTimeout(invalidate, coarse ? 58 : 42);
+      // Sky, clouds and the world use the same cadence. The selected desktop
+      // view uses a depth-of-field pass, so give that view more time to render.
+      ambientTimer = window.setTimeout(invalidate, selected >= 0 && focusPass ? 52 : coarse ? 27 : 22);
     }
   }
 
@@ -521,6 +539,8 @@ export function createAtlas(
 
   function renderFailed() {
     paused = true;
+    restoring = false;
+    delete canvas.dataset.atlasSky;
     finishIntro();
     resolveReady(false);
     onAvailabilityChange(false);
@@ -894,6 +914,15 @@ export function createAtlas(
   }
 
   function pointerMove(event: PointerEvent) {
+    if (!reduced && event.isPrimary) {
+      const bounds = canvas.getBoundingClientRect();
+      if (bounds.width && bounds.height) {
+        air.field.point((event.clientX - bounds.x) / bounds.width, 1 - (event.clientY - bounds.y) / bounds.height,
+          atlasAtmosphereTime(event.timeStamp));
+        ambienceUntil = performance.now() + 1140;
+        invalidate();
+      }
+    }
     if (press || event.pointerType !== "mouse" || introElapsed !== null || flight) return;
     const hit = hitTest(event);
     canvas.style.cursor = hit ? "pointer" : "";
@@ -902,6 +931,7 @@ export function createAtlas(
 
   function clearPointer() {
     press = null;
+    air.field.release();
     canvas.style.cursor = "";
     highlight(null);
   }
@@ -953,7 +983,7 @@ export function createAtlas(
     shadowProfile = 0;
     renderer.shadowMap.needsUpdate = true;
     paused = false;
-    onAvailabilityChange(true);
+    restoring = true;
     invalidate();
   }
 
@@ -1036,6 +1066,7 @@ export function createAtlas(
       });
       environment?.dispose();
       reflection?.dispose();
+      air.field.uniforms.cloudFlow.value.dispose();
       focusPass?.dispose();
       key.shadow.dispose();
       renderer.dispose();

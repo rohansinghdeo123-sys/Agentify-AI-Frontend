@@ -14,7 +14,9 @@
   position: absolute;
   inset: -2%;
   background: var(--cloud-color), url("/atlas/arrival-cloudscape.webp") center 46% / cover no-repeat;
-  animation: cloudscape-drift 30s ease-in-out infinite alternate;
+  transform: translate3d(-.5%, .25%, 0);
+  /* Same smoothstep and viewport overscan as atlasCloudscapeDrift. */
+  animation: cloudscape-drift 30s cubic-bezier(.333333, 0, .666667, 1) var(--atlas-cloud-delay, 0s) infinite alternate;
 }
 
 .cloudscape::after {
@@ -25,7 +27,6 @@
     radial-gradient(ellipse at 34% 0%, var(--cloud-sunlight), transparent 51%),
     linear-gradient(121deg, transparent 21%, var(--cloud-glow) 38%, transparent 64%);
   opacity: .55;
-  animation: cloudscape-light 21s ease-in-out infinite alternate;
 }
 
 :global([data-theme="dark"]) .cloudscape {
@@ -39,19 +40,16 @@
 .cloudscape[data-economy]::before,
 .cloudscape[data-economy]::after { content: none; animation: none; }
 
+:global([data-atlas="ready"]:has(canvas[data-atlas-sky="live"])) .cloudscape[data-atlas-cloudscape="world"]::before {
+  animation: none;
+}
+
 @keyframes cloudscape-drift {
   from { transform: translate3d(-.5%, .25%, 0) scale(1); }
   to { transform: translate3d(1.35%, -1.2%, 0) scale(1.05); }
 }
 
-@keyframes cloudscape-light {
-  from { transform: translate3d(-3%, -1%, 0); opacity: .44; }
-  to { transform: translate3d(4%, 2%, 0); opacity: .80; }
-}
-
-:global(html[data-motion="reduced"]) .cloudscape::before,
-:global(html[data-motion="reduced"]) .cloudscape::after { animation: none; }
+:global(html[data-motion="reduced"]) .cloudscape::before { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .cloudscape::before,
-  .cloudscape::after { animation: none; }
+  .cloudscape::before { animation: none; }
 }

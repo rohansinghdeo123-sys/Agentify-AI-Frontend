@@ -66,15 +66,23 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
   expect(headingBox.y).toBeGreaterThan(insightsBox.y + insightsBox.height);
   expect(headingBox.y).toBeLessThan(125);
   await expect(canvas).toBeVisible();
+  await expect(canvas).toHaveAttribute("data-atlas-sky", "live");
+  const skyFrame = async () => {
+    const { width, height } = page.viewportSize()!;
+    const frame = await page.screenshot({
+      clip: { x: Math.floor(width * .07), y: Math.floor(height * .26), width: 40, height: 60 },
+      style: '[data-atlas-cloudscape="world"] { visibility: hidden; }',
+    });
+    return createHash("sha256").update(frame).digest("hex");
+  };
   const replay = scene.getByRole("button", { name: "Replay intro" });
   // The CPU fallback can take longer to complete the same sequence.
   await expect(replay).toBeVisible({ timeout: 55_000 });
   await expect(page.locator("html")).toHaveAttribute("data-test-atlas-stops",
     "planning:traveling,planning:landed,study:traveling,study:landed,revision:traveling,revision:landed,exam:traveling,exam:landed");
   if (hardware) {
-    const frame = async () => createHash("sha256").update(await canvas.screenshot()).digest("hex");
-    const settledFrame = await frame();
-    await expect.poll(frame).not.toBe(settledFrame);
+    const settledSky = await skyFrame();
+    await expect.poll(skyFrame).not.toBe(settledSky);
   }
   await page.reload();
   await expect(replay).toBeVisible({ timeout: 45_000 });
@@ -138,6 +146,23 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
     await expect(panel.getByRole("heading", { name: "Planning", exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "Back to Journey" }).click();
     await scene.getByRole("button", { name: "Reset view" }).click();
+  } else {
+    const start = await planning.boundingBox();
+    const view = await canvas.boundingBox();
+    if (!start || !view) throw new Error("Missing 3D overview bounds");
+    const touch = { x: view.x + view.width * .11, y: view.y + view.height * .4 };
+    expect(await canvas.evaluate((element, { x, y }) => document.elementFromPoint(x, y) === element, touch)).toBe(true);
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touch] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: touch.x + 45, y: touch.y - 10 }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await cdp.detach();
+    }
+    await expect.poll(async () => (await planning.boundingBox())?.x).not.toBe(start.x);
+    await scene.getByRole("button", { name: "Reset view" }).click();
+    await expect.poll(async () => (await planning.boundingBox())?.x).toBeCloseTo(start.x, 0);
   }
 
   await page.screenshot({ path: testInfo.outputPath("atlas-dark.png") });
@@ -148,16 +173,19 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
   await expect(analytics).toHaveAttribute("href", "/dashboard/analytics");
   await expect(analytics).toHaveCSS("color", "rgb(23, 32, 51)");
   await expect(insights.getByRole("link", { name: "Global Rankings" })).toHaveAttribute("href", "/dashboard/rankings");
-  const cloudscape = scene.locator('[data-atlas-cloudscape="world"]');
-  const cloudPosition = () => cloudscape.evaluate((layer) => getComputedStyle(layer, "::before").transform);
-  const firstCloudPosition = await cloudPosition();
-  await expect.poll(cloudPosition).not.toBe(firstCloudPosition);
+  if (hardware) {
+    const settledSky = await skyFrame();
+    await expect.poll(skyFrame).not.toBe(settledSky);
+  }
   await page.screenshot({ path: testInfo.outputPath("atlas-light.png") });
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(replay).toHaveCount(0);
-  await expect.poll(() => cloudscape.evaluate((layer) => ["::before", "::after"]
-    .map((part) => getComputedStyle(layer, part).animationName))).toEqual(["none", "none"]);
+  await expect.poll(async () => {
+    const stillSky = await skyFrame();
+    await page.waitForTimeout(300);
+    return (await skyFrame()) === stillSky;
+  }).toBe(true);
   if (isMobile) {
     const viewport = page.viewportSize()!;
     await page.setViewportSize({ width: 320, height: 620 });
@@ -185,4 +213,18 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
   await expect(skip).toHaveCount(0);
   expect(fallbackRequests).toEqual([]);
   expect(errors).toEqual([]);
+
+  const contextLoss = await canvas.evaluateHandle((element) =>
+    (element as HTMLCanvasElement).getContext("webgl2")?.getExtension("WEBGL_lose_context") ?? null);
+  try {
+    await contextLoss.evaluate((extension) => extension?.loseContext());
+    await expect(scene).toHaveAttribute("data-atlas", "fallback");
+    await expect(scene.locator('[data-atlas-cloudscape="world"]')).toBeVisible();
+    await expectDistinctJourneyMarkers(markers);
+    await contextLoss.evaluate((extension) => extension?.restoreContext());
+    await expect(scene).toHaveAttribute("data-atlas", "ready");
+    await expect(canvas).toHaveAttribute("data-atlas-sky", "live");
+  } finally {
+    await contextLoss.dispose();
+  }
 });

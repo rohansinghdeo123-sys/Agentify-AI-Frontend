@@ -1,6 +1,7 @@
 import * as T from "three";
 import { mesh, randomFor } from "./primitives";
 import { clouds } from "./clouds";
+import { landscape } from "./landscape";
 
 const waterVertex = `
   varying vec3 world;
@@ -15,10 +16,12 @@ const waterFragment = `
   varying vec3 world;
   uniform float time;
   uniform float daylight;
+  uniform vec2 wind;
   void main() {
     vec3 view=normalize(cameraPosition-world);
-    float waves=sin(world.z*14.+sin(world.x*1.51)-time*1.3)*.57
-      +sin(world.z*27.+world.x*.84-time*2.2)*.27+sin(world.z*46.-world.x*4.3-time*3.)*.16;
+    vec2 ripples=world.xz-wind*time*.085;
+    float waves=sin(ripples.y*14.+sin(ripples.x*1.51)-time*1.3)*.57
+      +sin(ripples.y*27.+ripples.x*.84-time*2.2)*.27+sin(ripples.y*46.-ripples.x*4.3-time*3.)*.16;
     float shore=exp(-abs(world.x+1.)*.15)*exp(-abs(world.z-8.)*.12);
     float glint=exp(-abs(world.x+.8)*.60)*exp(-abs(world.z-10.)*.23)*pow(max(waves*.5+.5,0.),3.8);
     float edge=exp(-distance(world.xz,vec2(0.,8.))*.14);
@@ -37,13 +40,15 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   parent.add(group);
   const daylight = { value: 0 };
   const waterTime = { value: 0 };
+  const windDirection = { value: new T.Vector2(.64, -.28) };
   const water = mesh(group, new T.PlaneGeometry(60, 43), new T.ShaderMaterial({
     vertexShader: waterVertex, fragmentShader: waterFragment, transparent: true, depthWrite: false,
-    uniforms: { time: waterTime, daylight },
+    uniforms: { time: waterTime, daylight, wind: windDirection },
   }), [0, -.76, 4]);
   water.rotation.x = -Math.PI / 2;
   water.renderOrder = -1;
-  const cloudLayer = clouds(group, compact, redraw);
+  const cloudLayer = clouds(group, compact, redraw, windDirection);
+  const horizon = landscape(group, compact, { time: waterTime, daylight, wind: windDirection }, cloudLayer.field.uniforms);
 
   // The established sky pattern is independent of the cloud bank count.
   const random = randomFor(compact ? 3270378621 : 2639693888);
@@ -65,7 +70,9 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   return {
     daylight,
     starField,
-    waterTime,
+    windDirection,
+    moveLandscape(time: number) { waterTime.value = time; },
+    ...horizon,
     ...cloudLayer,
   };
 }

@@ -94,8 +94,8 @@ export function atlasPixelRatio(
 ) {
   const { software, compact, moving, motionScale, worldReveal } = quality;
   // Budget for the landmarks, water and foreground mist before they enter the
-  // shot. The browser composites the sky and labels at full resolution.
-  const motionBudget = worldReveal ? Math.max(330_000, 700_000 * motionScale) : 1_100_000 * motionScale;
+  // shot. Accessible labels stay at the display resolution.
+  const motionBudget = worldReveal ? Math.max(290_000, 580_000 * motionScale) : 950_000 * motionScale;
   const budget = software ? (moving ? 190_000 : 560_000)
     : moving ? motionBudget
       : compact ? 5_900_000 : 9_000_000;
