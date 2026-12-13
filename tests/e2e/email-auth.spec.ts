@@ -292,10 +292,15 @@ test.describe("login book handoff", () => {
       const bookRect = (await book.boundingBox())!;
       const formRect = (await form.boundingBox())!;
       expect(bookRect.height).toBeGreaterThan(bookRect.width);
-      expect(bookRect.x).toBeGreaterThan(formRect.x);
-      expect(bookRect.x).toBeLessThan(formRect.x + formRect.width - 8);
-      expect(bookRect.y + bookRect.height).toBeGreaterThan(formRect.y + (isMobile ? 35 : 80));
-      expect(bookRect.x + bookRect.width).toBeGreaterThan(formRect.x + formRect.width + (isMobile ? 18 : 45));
+      if (isMobile) {
+        expect(bookRect.y - formRect.y - formRect.height).toBeGreaterThan(12);
+        expect(bookRect.x + bookRect.width / 2).toBeCloseTo(formRect.x + formRect.width / 2, 0);
+        expect(formRect.width).toBeGreaterThan((page.viewportSize()?.width ?? 0) * .8);
+      } else {
+        expect(bookRect.x - formRect.x - formRect.width).toBeGreaterThan(20);
+        expect(bookRect.y + bookRect.height / 2).toBeCloseTo(formRect.y + formRect.height / 2, 0);
+        expect(bookRect.width).toBeGreaterThan(240);
+      }
       await page.getByRole("button", { name: "Sign in with email" }).click({ trial: true });
       await page.screenshot({ path: testInfo.outputPath("entry-book-" + theme + ".png"), fullPage: true, animations: "disabled" });
 

@@ -178,7 +178,8 @@ export function createAtlas(
   canvas.setAttribute("aria-hidden", "true");
 
   const scene = new T.Scene();
-  scene.fog = new T.FogExp2(0x345861, .012);
+  const fog = new T.FogExp2(0x466871, .015);
+  scene.fog = fog;
   const reflection = !software && journey.packedReflections ? atlasReflectionTexture(journey.packedReflections) : null;
   let environment = software || reflection ? null : makeEnvironment(renderer);
   scene.environment = reflection ?? environment?.texture ?? null;
@@ -863,7 +864,7 @@ export function createAtlas(
     fill.intensity = daylight ? 1.65 : 1.18;
     fill.color.setHex(daylight ? 0xfcfff2 : 0xa5ece5);
     fill.groundColor.setHex(daylight ? 0x77afa0 : 0x244441);
-    scene.fog!.color.setHex(daylight ? 0xbddbd2 : 0x345861);
+    fog.color.setHex(daylight ? 0xb5c9c4 : 0x466871);
     key.color.setHex(daylight ? 0xffe5b7 : 0xffd29b);
     spine.cover.color.setHex(daylight ? 0x309684 : 0x208d80);
     renderer.toneMappingExposure = daylight ? 1.09 : 1.02;

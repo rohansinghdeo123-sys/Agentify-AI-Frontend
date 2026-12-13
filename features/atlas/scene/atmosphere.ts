@@ -1,6 +1,7 @@
 import * as T from "three";
 import { mesh, randomFor } from "./primitives";
 import { clouds } from "./clouds";
+import { cloudFlowGLSL } from "./cloudField";
 import { landscape } from "./landscape";
 
 const waterVertex = `
@@ -17,19 +18,23 @@ const waterFragment = `
   uniform float time;
   uniform float daylight;
   uniform vec2 wind;
+  ${cloudFlowGLSL}
   void main() {
     vec3 view=normalize(cameraPosition-world);
     vec2 ripples=world.xz-wind*time*.085;
-    float waves=sin(ripples.y*14.+sin(ripples.x*1.51)-time*1.3)*.57
-      +sin(ripples.y*27.+ripples.x*.84-time*2.2)*.27+sin(ripples.y*46.-ripples.x*4.3-time*3.)*.16;
+    vec3 cloud = atlasWeather(world.xz * .048, .85);
+    float mist = smoothstep(.20, .78, cloud.b);
+    float waves=sin(ripples.y*14.+cloud.r*4.1-time*1.3)*.68
+      +sin(ripples.y*27.+ripples.x*.84-time*2.2)*.32;
     float shore=exp(-abs(world.x+1.)*.15)*exp(-abs(world.z-8.)*.12);
     float glint=exp(-abs(world.x+.8)*.60)*exp(-abs(world.z-10.)*.23)*pow(max(waves*.5+.5,0.),3.8);
-    float edge=exp(-distance(world.xz,vec2(0.,8.))*.14);
+    float edge=exp(-distance(world.xz,vec2(0.,8.))*.19);
     vec3 color=mix(vec3(.015,.10,.105),vec3(.025,.24,.215),shore*.79);
     vec3 reflection = mix(vec3(.10,.24,.29), vec3(.51,.64,.65), daylight);
-    color=mix(color,reflection,.17+.18*waves);
+    color=mix(color,reflection,.23+.11*waves+.24*mist);
     color+=vec3(.72,.37,.10)*glint*.62;
-    gl_FragColor=sRGBTransferEOTF(vec4(color,edge*(.28+.56*view.y)));
+    float alpha = edge * (.18 + .47 * view.y) * (1. - .57 * mist);
+    gl_FragColor=sRGBTransferEOTF(vec4(color, alpha));
     #include <colorspace_fragment>
   }
 `;
@@ -41,13 +46,13 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   const daylight = { value: 0 };
   const waterTime = { value: 0 };
   const windDirection = { value: new T.Vector2(.64, -.28) };
+  const cloudLayer = clouds(group, compact, redraw, windDirection);
   const water = mesh(group, new T.PlaneGeometry(60, 43), new T.ShaderMaterial({
     vertexShader: waterVertex, fragmentShader: waterFragment, transparent: true, depthWrite: false,
-    uniforms: { time: waterTime, daylight, wind: windDirection },
+    uniforms: { ...cloudLayer.field.uniforms, time: waterTime, daylight, wind: windDirection },
   }), [0, -.76, 4]);
   water.rotation.x = -Math.PI / 2;
   water.renderOrder = -1;
-  const cloudLayer = clouds(group, compact, redraw, windDirection);
   const horizon = landscape(group, compact, { time: waterTime, daylight, wind: windDirection }, cloudLayer.field.uniforms);
 
   // The established sky pattern is independent of the cloud bank count.

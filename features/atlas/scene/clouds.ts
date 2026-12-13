@@ -10,14 +10,15 @@ const slices = {
   right: [.65, .37, .34, .56],
   valley: [.29, .19, .40, .43],
   rim: [.30, .53, .36, .46],
+  crown: [.67, .54, .329, .37],
 } as const;
 type Slice = keyof typeof slices;
 type Bank = [slice: Slice, point: Point, width: number, height: number, opacity: number];
 
 const WIDE_BANKS: Bank[] = [
-  ["left", [-19, -5.4, 5], 25, 9.2, .53],
-  ["right", [18, -5.4, 5.5], 24, 9.8, .54],
-  ["valley", [-.8, -8.1, 11], 26, 8.5, .55],
+  ["left", [-17.5, -2.1, 4.4], 25, 9.2, .53],
+  ["right", [18, -.7, 3.3], 24, 8.5, .55],
+  ["crown", [-7.6, -.12, 13.7], 16.5, 3.7, .56],
   ["rim", [-23, -8.9, 13], 20, 7.8, .45],
   ["left", [21, -8.4, 15], 20, 6.6, .50],
 ];
@@ -26,7 +27,7 @@ const PORTRAIT_BANKS: Bank[] = [
   ["valley", [-11.5, -4.9, 1.8], 15, 6.7, .47],
   ["rim", [11, -4.7, 3.4], 15, 6.3, .53],
   ["left", [-7.4, -7.2, 10.2], 18, 7.6, .57],
-  ["right", [7, -8.3, 13.5], 18, 8.6, .64],
+  ["crown", [5.8, -.42, 13.1], 15.2, 3.15, .58],
 ];
 
 export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, wind: { value: T.Vector2 }) {
@@ -97,10 +98,10 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
             float vapor = smoothstep(.025, .54, density + (weather.b - .52) * .22);
             // Convert through optical depth so the inner bank remains dense
             // as its silver edges thin and merge into the surrounding air.
-            float opacity = 1. - exp2(-1.7 * feather * vapor);
+            float opacity = 1. - exp2(-2.06 * feather * vapor);
             float silver = (1. - feather) * vapor * (.48 + weather.g * .52);
-            vec3 scattered = mix(vec3(.22,.39,.46), vec3(.62,.70,.64), cloudDaylight);
-            diffuseColor *= vec4(mix(photo * (.75 + .31 * weather.b), scattered, silver * .28), opacity);
+            vec3 scattered = mix(vec3(.24,.39,.45), vec3(.60,.68,.65), cloudDaylight);
+            diffuseColor *= vec4(mix(photo * (.78 + .32 * weather.b), scattered, silver * .38), opacity);
           #endif
         `,
       );
@@ -124,7 +125,7 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
     sprite: place([side < 0 ? "rim" : "left", [0, 0, 0], 13, 4.9, .84], wake),
   }));
   const sprays: { sprite: T.Sprite; x: number; y: number; width: number }[] = [];
-  const islandBanks: { sprite: T.Sprite; x: number; y: number; phase: number }[] = [];
+  const islandBanks: { sprite: T.Sprite; center: T.Vector3; side: number; phase: number }[] = [];
 
   function updateLighting() {
     for (const { material, opacity } of sprites) light(material, opacity);
@@ -199,12 +200,12 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
         sprite.position.y = y + .07 * Math.sin(wave * .58);
         sprite.material.opacity = .37 + .10 * Math.sin(wave * .63);
       }
-      for (const { sprite, x, y, phase } of islandBanks) {
+      for (const { sprite, center, side, phase } of islandBanks) {
         const wave = time * .27 + phase;
-        const part = sprite.parent ? breeze(sprite.parent, sprite.position, 1.12) : 0;
-        sprite.position.x = x + windX * Math.sin(wave) + part * (phase % 3.6 ? -1 : 1);
-        sprite.position.y = y + .16 * Math.cos(wave) - part * .72;
-        sprite.material.opacity = (.50 + .067 * Math.sin(wave * .81)) * (1 - Math.min(.38, part * .26));
+        const part = sprite.parent ? breeze(sprite.parent, center, 1.12) : 0;
+        sprite.position.x = center.x + windX * Math.sin(wave) + part * side;
+        sprite.position.y = center.y + .22 * Math.cos(wave) - part * .72;
+        sprite.material.opacity = (.65 + .076 * Math.sin(wave * .81)) * (1 - Math.min(.45, part * .30));
       }
     },
     wrapIslands(parent: T.Object3D) {
@@ -212,14 +213,14 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
         const [x, y, z] = shelf;
         const [radiusX, depth, radiusZ] = size;
         const side = index % 2 ? -1 : 1;
-        // Place the mist at cliff height so rock can occlude it from behind while
-        // the front edge drifts across the lower rock and the waterfall spray.
+        // Keep the visible edge at cliff height so the mist passes in front of
+        // rock and spray while the buildings and navigable path stay clear.
         const sprite = place([
-          side < 0 ? "left" : "rim",
-          [x + side * .32 * radiusX, y - depth * .87, z + radiusZ * .95],
-          radiusX * 2.9, depth * .94, .50,
+          side < 0 ? "rim" : "crown",
+          [x + side * .53 * radiusX, y - depth * .33, z + radiusZ * 1.12],
+          radiusX * 3.14, depth * .92, .65,
         ], parent);
-        islandBanks.push({ sprite, x: sprite.position.x, y: sprite.position.y, phase: 1.8 * index });
+        islandBanks.push({ sprite, center: sprite.position.clone(), side, phase: 1.8 * index });
       });
     },
     mist(parent: T.Object3D, [x, y, z]: Point, width: number) {
