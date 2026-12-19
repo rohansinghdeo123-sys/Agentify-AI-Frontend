@@ -17,45 +17,6 @@ const cloudShadow = /* glsl */ `
   }
 `;
 
-// Side ranges sit far behind the Atlas. Their lower slopes sink into the same
-// moving haze as the foreground, leaving the center open for the four sites.
-const ranges = [
-  { x: -33, y: -13.6, z: -43, width: 47, depth: 19, height: 17.2, seed: 1.7 },
-  { x: 41, y: -14.7, z: -55, width: 57, depth: 23, height: 18.6, seed: 3.2 },
-];
-
-function ridges(compact: boolean) {
-  const columns = compact ? 28 : 48;
-  const rows = compact ? 12 : 20;
-  const positions: number[] = [], indices: number[] = [];
-  for (const { x, y, z, width, depth, height, seed } of ranges) {
-    const start = positions.length / 3;
-    for (let row = 0; row <= rows; row++) {
-      const across = row / rows * 2 - 1;
-      for (let column = 0; column <= columns; column++) {
-        const along = column / columns * 2 - 1;
-        const crease = .18 * Math.sin(along * 9 + seed) + .09 * Math.sin(along * 17 - seed) + .035 * Math.sin(along * 28.6);
-        const spurs = .46 + .24 * Math.sin(along * 8 + seed) + .15 * Math.cos(along * 17.2 - seed)
-          + .07 * Math.sin(along * 33.5) + .05 * Math.cos(along * 49.1 + seed);
-        const profile = Math.max(1 - Math.abs(across - crease), 0) ** 1.46;
-        const edges = 1 - T.MathUtils.smoothstep(Math.abs(along), .65, 1);
-        const folds = .38 + .32 * Math.sin(along * 21 + across * 5 + seed) + .19 * Math.sin(along * 43 - across * 11);
-        const relief = height * (spurs * profile + .14 * folds * Math.max(1 - Math.abs(across), 0)) * edges;
-        positions.push(x + along * width * .5, y + relief, z + across * depth * .5);
-        if (row && column) {
-          const i = start + row * (columns + 1) + column;
-          indices.push(i, i - columns - 2, i - 1, i, i - columns - 1, i - columns - 2);
-        }
-      }
-    }
-  }
-  const geometry = new T.BufferGeometry();
-  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 function addDistantBirds(parent: T.Object3D, weather: Weather, reveal: { value: number }) {
   const positions: number[] = [], birds: number[] = [];
   const wing = [
@@ -118,54 +79,10 @@ function addDistantBirds(parent: T.Object3D, weather: Weather, reveal: { value: 
 
 export function landscape(parent: T.Object3D, compact: boolean, weather: Weather, clouds: CloudUniforms) {
   const reveal = { value: 1 };
-  const horizon = mesh(parent, ridges(compact), new T.ShaderMaterial({
-    uniforms: { ...weather, ...clouds, reveal },
-    vertexShader: /* glsl */ `
-      varying vec3 ridgePoint;
-      varying vec3 ridgeNormal;
-      varying float elevation;
-      void main() {
-        vec4 point = modelMatrix * vec4(position, 1.);
-        ridgePoint = point.xyz;
-        ridgeNormal = normalize(mat3(modelMatrix) * normal);
-        elevation = position.y;
-        gl_Position = projectionMatrix * viewMatrix * point;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float daylight;
-      uniform float reveal;
-      varying vec3 ridgePoint;
-      varying vec3 ridgeNormal;
-      varying float elevation;
-      ${cloudShadow}
-      void main() {
-        vec3 towardSun = normalize(vec3(-.63, .47, .57));
-        float shadow = weatherShadow(ridgePoint.xz);
-        float light = .5 + .5 * dot(normalize(ridgeNormal), towardSun);
-        light *= 1. - .19 * shadow;
-        vec3 shale = mix(vec3(.21, .33, .36), vec3(.30, .43, .44), daylight);
-        vec3 mist = mix(vec3(.40, .57, .59), vec3(.67, .76, .73), daylight);
-        float band = smoothstep(-11.0, .2, elevation - 1.6 * shadow);
-        vec3 tint = mix(shale, mist, .15 + .49 * light + .27 * (1. - band));
-        float alpha = band * reveal * mix(.43, .36, daylight) * (.84 - .48 * shadow);
-        gl_FragColor = sRGBTransferEOTF(vec4(tint, alpha));
-        #include <colorspace_fragment>
-      }
-    `,
-    side: T.DoubleSide,
-    depthWrite: false,
-    transparent: true,
-    forceSinglePass: true,
-  }));
-  horizon.name = "Mist-veiled mountain horizons";
-  horizon.renderOrder = -4;
   const birds = compact ? null : addDistantBirds(parent, weather, reveal);
   // Only touch GPU uniforms when the shared world clock or its reveal changes.
   function setWorldReveal(progress: number) {
     reveal.value = progress;
-    horizon.visible = progress > 0;
-    horizon.position.y = -4.2 * (1 - progress);
     if (birds) birds.visible = progress > 0;
   }
 

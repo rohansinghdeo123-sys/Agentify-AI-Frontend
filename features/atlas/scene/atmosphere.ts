@@ -17,23 +17,30 @@ const waterFragment = `
   varying vec3 world;
   uniform float time;
   uniform float daylight;
+  uniform float reveal;
+  uniform sampler2D reflectionMap;
   uniform vec2 wind;
   ${cloudFlowGLSL}
   void main() {
     vec3 view=normalize(cameraPosition-world);
-    vec2 ripples=world.xz-wind*time*.085;
-    vec3 cloud = atlasWeather(world.xz * .048, .85);
-    float mist = smoothstep(.20, .78, cloud.b);
-    float waves=sin(ripples.y*14.+cloud.r*4.1-time*1.3)*.68
-      +sin(ripples.y*27.+ripples.x*.84-time*2.2)*.32;
-    float shore=exp(-abs(world.x+1.)*.15)*exp(-abs(world.z-8.)*.12);
-    float glint=exp(-abs(world.x+.8)*.60)*exp(-abs(world.z-10.)*.23)*pow(max(waves*.5+.5,0.),3.8);
-    float edge=exp(-distance(world.xz,vec2(0.,8.))*.19);
-    vec3 color=mix(vec3(.015,.10,.105),vec3(.025,.24,.215),shore*.79);
-    vec3 reflection = mix(vec3(.10,.24,.29), vec3(.51,.64,.65), daylight);
-    color=mix(color,reflection,.23+.11*waves+.24*mist);
-    color+=vec3(.72,.37,.10)*glint*.62;
-    float alpha = edge * (.18 + .47 * view.y) * (1. - .57 * mist);
+    vec2 drift = world.xz - wind * time * .12;
+    vec3 cloud = atlasWeather(world.xz * .023, .85);
+    vec2 swell = texture2D(cloudFlow, drift * vec2(.069, .36) + cloud.rg * .22).rg - .5;
+    vec2 chop = texture2D(cloudFlow, (drift + wind * time * .2) * vec2(.20, .92) + swell * .16).rg - .5;
+    vec3 n = normalize(vec3(.12 * swell.x + .086 * chop.x, 1., .23 * swell.y + .17 * chop.y));
+    vec3 ray = reflect(-view, n);
+    vec2 uv = vec2(.5 + .53 * ray.x, .18 + .93 * ray.y);
+    vec3 bank = texture2D(reflectionMap, clamp(uv, .002, .998)).rgb;
+    float shine = pow(max(0., dot(ray, normalize(vec3(-.34,.52,-.80)))), 120.);
+    float fresnel = pow(1. - clamp(dot(view,n), 0., 1.), 3.);
+    vec3 deep = mix(vec3(.018,.062,.116), vec3(.055,.224,.335), daylight);
+    vec3 light = mix(vec3(.36,.61,.85),vec3(1.,.975,.94),daylight);
+    vec3 color = deep + light * (sqrt(bank) * (.23 + .62 * fresnel) + shine * .60);
+    float gutter = exp(-distance(world.xz, vec2(-.8,10.)) * .55);
+    color += vec3(1.,.63,.23) * gutter * (.27 + .61 * abs(chop.x));
+    float shore = smoothstep(.32,.61, view.y + (cloud.r-.5)*.145);
+    float edge = 1. - smoothstep(31.,63.,length(world.xz));
+    float alpha = reveal * edge * shore * (.96 - .21 * cloud.b);
     gl_FragColor=sRGBTransferEOTF(vec4(color, alpha));
     #include <colorspace_fragment>
   }
@@ -47,10 +54,12 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
   const waterTime = { value: 0 };
   const windDirection = { value: new T.Vector2(.64, -.28) };
   const cloudLayer = clouds(group, compact, redraw, windDirection);
-  const water = mesh(group, new T.PlaneGeometry(60, 43), new T.ShaderMaterial({
+  const reveal = { value: 1 };
+  const water = mesh(group, new T.PlaneGeometry(130, 130), new T.ShaderMaterial({
     vertexShader: waterVertex, fragmentShader: waterFragment, transparent: true, depthWrite: false,
-    uniforms: { ...cloudLayer.field.uniforms, time: waterTime, daylight, wind: windDirection },
-  }), [0, -.76, 4]);
+    uniforms: { ...cloudLayer.field.uniforms, time: waterTime, daylight, wind: windDirection,
+      reveal, reflectionMap: { value: cloudLayer.cloudMap } },
+  }), [0, -1.45, 0]);
   water.rotation.x = -Math.PI / 2;
   water.renderOrder = -1;
   const horizon = landscape(group, compact, { time: waterTime, daylight, wind: windDirection }, cloudLayer.field.uniforms);
@@ -79,5 +88,10 @@ export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void
     moveLandscape(time: number) { waterTime.value = time; },
     ...horizon,
     ...cloudLayer,
+    setWorldReveal(progress: number) {
+      horizon.setWorldReveal(progress);
+      reveal.value = progress;
+      water.visible = progress > 0;
+    },
   };
 }

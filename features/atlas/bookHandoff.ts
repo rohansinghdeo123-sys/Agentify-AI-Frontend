@@ -48,7 +48,7 @@ export function getBookHandoff() {
   return typeof window === "undefined" ? undefined : (window as HandoffWindow)[HANDOFF_KEY];
 }
 
-export function beginBookHandoff(stage: HTMLElement, onSkip: () => void) {
+export function beginBookHandoff(stage: HTMLElement, onSkip: () => void, onTimeout: () => void) {
   const host = window as HandoffWindow;
   if (host[HANDOFF_KEY] || motionReduced() || document.hidden || !Element.prototype.animate) return;
 
@@ -76,7 +76,11 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void) {
   const cover = layer.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: COVER_MS, easing: "cubic-bezier(.34,.04,.24,1)", fill: "both",
   });
-  let timeout = window.setTimeout(continueWithoutIntro, 6500);
+  // A slow route should release the cover, without counting as a learner skip.
+  let timeout = window.setTimeout(() => {
+    onTimeout();
+    cancel();
+  }, 6500);
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const preferences = new MutationObserver(checkPreferences);
   preferences.observe(document.documentElement, { attributeFilter: ["data-motion"] });

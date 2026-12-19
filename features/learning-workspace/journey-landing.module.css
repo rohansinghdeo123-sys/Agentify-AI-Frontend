@@ -12,7 +12,7 @@
   --journey-map-focus: #ffdfa3;
   --pin-width: clamp(7.5rem, 11.5vw, 9.5rem);
   --pin-height: clamp(3rem, 4vw, 3.45rem);
-  --pin-surface: #092521;
+  --pin-surface: #06232e;
   --pin-text: #fff9ed;
   --pin-cue: #ffe1a5;
   --pin-edge: #fae0a5;
@@ -27,7 +27,7 @@
   --journey-title-accent: #80521d;
   --journey-title-shadow: 0 1px 6px #f8fff0d9, 0 5px 22px #f8fff0c7;
   --journey-map-focus: #155e53;
-  --pin-surface: #fffdf5;
+  --pin-surface: #fff9e9;
   --pin-text: #18312c;
   --pin-cue: #76501e;
   --pin-edge: #805422;
@@ -45,14 +45,14 @@
   font-size: clamp(2.15rem, 3.15vw, 3.6rem);
   font-weight: 680;
   line-height: .97;
-  letter-spacing: -.062em;
+  letter-spacing: -.045em;
   text-align: center;
   text-shadow: var(--journey-title-shadow);
   text-wrap: balance;
   pointer-events: none;
 }
 
-.title em { color: var(--journey-title-accent); font-weight: inherit; }
+.title em { color: var(--journey-title-accent); font-weight: inherit; margin-inline-start: .08em; }
 
 .surface { position: absolute; inset: 0; visibility: hidden; }
 .page .surface canvas { display: block; width: 100%; height: 100%; opacity: 1; touch-action: none; cursor: grab; }
@@ -144,12 +144,15 @@
   width: var(--pin-width);
   height: var(--pin-height);
   padding: .3rem .4rem;
-  border: 1px solid var(--pin-accent);
-  border-radius: .82rem;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--landmark-light) 15%, var(--pin-surface)), var(--pin-surface) 78%);
+  border: 1px solid transparent;
+  border-radius: 2rem;
+  background:
+    linear-gradient(130deg, color-mix(in srgb, var(--landmark-light) 13%, var(--pin-surface)), var(--pin-surface) 82%) padding-box,
+    linear-gradient(148deg, #ffe1a0, #ac7133 47%, #fff0bc 74%, #a26a25) border-box;
   color: var(--pin-text);
-  box-shadow: 0 4px 12px var(--pin-shadow), 0 0 18px color-mix(in srgb, var(--landmark-light) var(--pin-glow), transparent),
-    inset 0 0 0 1px var(--pin-rim, transparent);
+  box-shadow: 0 2px 0 #603c16b3, 0 5px 13px var(--pin-shadow),
+    0 0 16px color-mix(in srgb, var(--landmark-light) var(--pin-glow), transparent),
+    inset 0 0 0 1.5px var(--pin-rim, transparent);
   font-size: clamp(.88rem, 1.23vw, 1.03rem);
   font-weight: 780;
   line-height: 1.12;
@@ -166,10 +169,10 @@
   flex: 0 0 auto;
   width: calc(var(--pin-height) - .83rem);
   aspect-ratio: 1;
-  border-radius: .55rem;
+  border-radius: 50%;
   color: var(--pin-accent);
-  background: color-mix(in srgb, var(--landmark-light) 28%, var(--pin-surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pin-accent) 54%, transparent);
+  background: radial-gradient(ellipse at 45% 25%, color-mix(in srgb, var(--landmark-light) 30%, var(--pin-surface)), var(--pin-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pin-accent) 55%, transparent), 0 1px 3px #041a2829;
 }
 .pinIcon svg {
   width: 76%;
@@ -197,6 +200,16 @@
   --pin-rim: color-mix(in srgb, var(--pin-edge) 37%, transparent);
 }
 .waypoint[data-recommended] .pin { border-color: var(--pin-edge); }
+.waypoint[data-recommended] .pin::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -.33rem;
+  top: calc(50% - .42rem);
+  width: .72rem;
+  height: .84rem;
+  background: linear-gradient(115deg, #b17823, #ffebac 52%, #c17c1c 80%);
+  clip-path: polygon(50% 0, 65% 37%, 100% 50%, 65% 63%, 50% 100%, 35% 63%, 0 50%, 35% 37%);
+}
 .nextCue {
   color: var(--pin-cue);
   font-size: .61rem;
@@ -412,16 +425,15 @@
   .waypoint[data-mode="planning"] { --fallback-offset: 22px; }
 }
 
-@media (max-aspect-ratio: 58 / 100) {
-  .page[data-atlas="ready"]:not([data-intro], [data-selected]) .waypoint[data-mode="exam"]::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    inset-inline-start: 100%;
-    width: 1rem;
-    height: 1px;
-    background: linear-gradient(to right, var(--landmark-light), transparent);
-  }
+.page[data-atlas="ready"]:not([data-intro], [data-selected]) .waypoint[data-mode="exam"]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 100%;
+  width: clamp(1rem, 3.3cqh, 2.6rem);
+  height: 2px;
+  background: linear-gradient(to right, var(--pin-edge), var(--landmark-light), transparent);
+  pointer-events: none;
 }
 
 @media (max-width: 480px) {

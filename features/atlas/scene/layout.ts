@@ -11,10 +11,10 @@ export function overviewCamera(width: number, height: number) {
   const aspect = width / height;
   if (aspect <= .58) {
     return {
-      eye: [-.94, 10.35, 24] as Point,
-      target: [.15, 5.75, 1] as Point,
-      fov: 2 * Math.atan(.68 / aspect) * 180 / Math.PI,
-      rise: 1.25,
+      eye: [-2.9, 13.15, 24] as Point,
+      target: [1.6, 8.45, 1] as Point,
+      fov: 2 * Math.atan(.599 / aspect) * 180 / Math.PI,
+      rise: 1.48,
     };
   }
   if (aspect < 1.12) {

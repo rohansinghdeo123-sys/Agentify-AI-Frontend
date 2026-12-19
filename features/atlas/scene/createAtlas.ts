@@ -10,6 +10,7 @@ import { book, CLOSED_BOOK_CENTER } from "./book";
 import { pathway } from "./path";
 import { terrain } from "./terrain";
 import { atmosphere } from "./atmosphere";
+import { createSkyGuide } from "./skyGuide";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { atlasReflectionTexture } from "./reflections";
@@ -219,6 +220,7 @@ export function createAtlas(
     p.bronze.metalness = .26;
   }
   const air = atmosphere(scene, compact, invalidate);
+  const flyGuide = createSkyGuide(scene, batchStaticPieces);
   const world = new T.Group();
   scene.add(world);
   world.add(entranceLights);
@@ -250,12 +252,6 @@ export function createAtlas(
       }
     });
   }
-  const distantCompass = north.clone(true);
-  distantCompass.name = "Portrait sky compass";
-  distantCompass.position.set(-9.06, 12.03, -2.8);
-  distantCompass.scale.setScalar(1.09);
-  distantCompass.visible = false;
-  world.add(distantCompass);
   north.add(reward);
 
   const camera = new T.PerspectiveCamera(VIEW.fov, 1, .3, 330);
@@ -350,7 +346,8 @@ export function createAtlas(
 
   function revealEnvironment(reveal: ReturnType<typeof atlasBookEntrance>) {
     const rise = reveal.islands;
-    cloudEmergence = reveal.lift;
+    // The low banks follow the book, the high banks part as its pages open.
+    cloudEmergence = .46 * reveal.lift + .35 * reveal.cover + .19 * reveal.islands;
     // Resize the motion buffer during the book opening, before the full island
     // geometry first becomes visible and raises the render cost.
     revealingLandscape = reveal.cover >= .5;
@@ -423,6 +420,7 @@ export function createAtlas(
     target.y += framing.focus * (camera.aspect <= .58 ? .85 : 1.05);
     camera.position.sub(target).multiplyScalar(framing.distance).add(target);
     camera.lookAt(target);
+    camera.rotateZ(-.051 * Math.sin(sweep * Math.PI));
     labelsDirty = true;
   }
 
@@ -476,7 +474,6 @@ export function createAtlas(
     air.moveClouds(atmosphereTime, frameSeconds, camera, centers[selected], reduced);
     air.sky.update(camera, homeEye, homeTarget, atmosphereTime, cloudEmergence, reduced);
     north.rotation.y = compassAngle + Math.sin(atmosphereTime * .78) * .16;
-    distantCompass.rotation.y = north.rotation.y;
     if (masteredAt !== null) {
       const pulse = reduced ? 1 : Math.min(1, (now - masteredAt) / 790);
       reward.scale.setScalar(1 + .19 * Math.sin(Math.PI * pulse));
@@ -487,6 +484,8 @@ export function createAtlas(
     const markerFrames = elapsed !== null && elapsed >= ATLAS_REVEAL_MS
       ? havens.map((_, index) => atlasIntroMarker(elapsed, index))
       : null;
+    flyGuide(camera, elapsed, frameSeconds, reduced, selected >= 0 || orbiting, hovered >= 0,
+      markerFrames?.reduce((strongest, frame) => Math.max(strongest, frame.glow), 0) ?? 0);
     havens.forEach((haven, index) => {
       const strength = index === selected ? 1 : index === hovered ? .9 : index === recommended ? .66 : .34;
       const marker = markerFrames?.[index];
@@ -559,9 +558,9 @@ export function createAtlas(
     for (const point of positions) {
       const { index } = point;
       projected.copy(anchors[index]).applyMatrix4(world.matrixWorld).project(camera);
-      const examBesidePortal = narrowOverview && DESTINATIONS[index].id === "exam";
-      const shiftX = examBesidePortal ? pinWidth / 2 + 25 : 0;
-      const shiftY = examBesidePortal ? -17 : narrowOverview && DESTINATIONS[index].id === "revision" ? 22 : 8;
+      const examBesidePortal = selected < 0 && DESTINATIONS[index].id === "exam";
+      const shiftX = examBesidePortal ? pinWidth / 2 + (narrowOverview ? 25 : Math.max(36, height * .065)) : 0;
+      const shiftY = examBesidePortal ? -17 : DESTINATIONS[index].id === "revision" ? (narrowOverview ? 22 : 17) : 9;
       point.x = T.MathUtils.clamp((projected.x + 1) * width / 2 - shiftX, edgeX, width - edgeX);
       point.y = T.MathUtils.clamp((1 - projected.y) * height / 2 + shiftY, minY, maxY);
     }
@@ -659,8 +658,7 @@ export function createAtlas(
     profileRise = framing.rise;
     const portrait = width / height <= .58;
     air.setCloudPortrait(width / height < .8);
-    distantCompass.visible = portrait;
-    spine.group.scale.x = portrait ? 1.24 : 1;
+    spine.group.scale.x = portrait ? .95 : 1;
     introEye.set(portrait ? -.5 : 1.05, portrait ? 6.2 : 7.35, portrait ? 20.6 : 24);
     introTarget.x = width / height < 1 ? 3.3 : 2.65;
     camera.aspect = width / height;
@@ -861,11 +859,16 @@ export function createAtlas(
     air.daylight.value = Number(daylight);
     air.starField.visible = !daylight;
     air.setCloudDaylight(daylight);
-    fill.intensity = daylight ? 1.65 : 1.18;
-    fill.color.setHex(daylight ? 0xfcfff2 : 0xa5ece5);
-    fill.groundColor.setHex(daylight ? 0x77afa0 : 0x244441);
-    fog.color.setHex(daylight ? 0xb5c9c4 : 0x466871);
-    key.color.setHex(daylight ? 0xffe5b7 : 0xffd29b);
+    fill.intensity = daylight ? 1.40 : .97;
+    fill.color.setHex(daylight ? 0xe2f4ff : 0x9bbfee);
+    fill.groundColor.setHex(daylight ? 0x69969e : 0x23304c);
+    fog.color.setHex(daylight ? 0xb7cede : 0x31496a);
+    fog.density = daylight ? .0115 : .013;
+    key.color.setHex(daylight ? 0xffebc9 : 0xffd29b);
+    key.intensity = daylight ? 2.6 : 1.62;
+    rim.color.setHex(daylight ? 0xfff1d4 : 0x75caff);
+    rim.intensity = daylight ? 2.1 : 1.86;
+    scene.environmentIntensity = daylight ? .54 : .39;
     spine.cover.color.setHex(daylight ? 0x309684 : 0x208d80);
     renderer.toneMappingExposure = daylight ? 1.09 : 1.02;
     reduced = reducedMotion;

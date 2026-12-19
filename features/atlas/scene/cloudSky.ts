@@ -38,6 +38,39 @@ const skyFragment = `
     return clamp(.5 + dot((p - .5) * viewport, axis) / dot(abs(axis), viewport), 0., 1.);
   }
 
+  // Two different depth ranges share the wind but have independent parallax.
+  // Clouds at the horizon break up against blue sky as the camera clears them.
+  vec3 cloudHorizon(vec2 p, vec2 uv, vec3 noise, vec3 nearBank) {
+    vec2 ray = p + cameraShift * .55;
+    vec2 distant = vec2((ray.x - .5) * aspect, ray.y);
+    vec3 cirrus = atlasWeather(distant * vec2(.21, 1.25) + noise.xy * .024, .24);
+    float high = smoothstep(.38, 1.14, ray.y);
+    float wisps = smoothstep(.52, .85, cirrus.r + .09 * noise.g);
+    vec3 blue = mix(vec3(.89,.94,.98), vec3(.22,.58,.82), high);
+    vec3 twilight = mix(vec3(.19,.37,.54), vec3(.018,.061,.158), high);
+    vec3 air = mix(twilight, blue, daylight) + wisps * mix(.037, .083, daylight);
+    vec2 sun = (ray - vec2(.295, .72)) * vec2(min(aspect, 2.), 1.);
+    float distance2 = dot(sun, sun);
+    air += mix(vec3(.06,.11,.15), vec3(.26,.17,.066), daylight) * exp(-distance2 * 7.);
+    float sides = smoothstep(.08, .53, abs(ray.x - .52));
+    float rim = .55 + .20 * sides + .085 * (noise.r - .5) + .035 * (cirrus.g - .5);
+    // Let side banks wrap around a tall screen instead of stretching the
+    // bright centre of the panorama over both sides of the map.
+    float tall = 1. - smoothstep(.6, 1.25, aspect);
+    vec2 bankUV = vec2(mix(uv.x, ray.x, tall * .62), uv.y + .19 - .11 * sides);
+    vec3 bank = texture2D(skyPhoto, 1. - abs(1. - mod(bankUV, 2.))).rgb;
+    float tone = dot(sRGBTransferOETF(vec4(bank, 1.)).rgb, vec3(.23,.67,.10));
+    float edge = ray.y - rim - .20 * (tone - .6);
+    float vapor = 1. - smoothstep(-.073, .041, edge);
+    vec3 white = mix(vec3(.36,.51,.65), vec3(1.,.995,.966), smoothstep(.12,.99,tone));
+    vec3 silver = mix(vec3(.035,.084,.16), vec3(.44,.63,.76), pow(tone, 2.2));
+    vec3 cumulus = mix(silver, white, daylight);
+    cumulus += vec3(.14,.11,.06) * exp(-abs(edge) * 37.) * (.4 + .6 * daylight);
+    float low = smoothstep(.31, .59, ray.y);
+    vec3 base = mix(nearBank * vec3(.86,.99,1.08), cumulus, .46 + .54 * low);
+    return mix(air, base, vapor);
+  }
+
   void main() {
     vec2 p = (skyUV - .5 - coverOffset.xy) / coverOffset.z + .5;
     vec2 photoUV = (p - .5) * viewportCrop + vec2(.5, .5 + .04 * (1. - viewportCrop.y));
@@ -67,6 +100,7 @@ const skyFragment = `
     float scatter = (.55 + field.b * .45) * (.60 + light.x * .40);
     color = wash(color, vec4(mix(vec3(.70,.88,.88), vec3(1.,.97,.87), daylight), rim + shaft * .045 * scatter));
     color += emergence * (field.b - .5) * .033;
+    color = mix(color, cloudHorizon(skyUV, photoUV, field, color), smoothstep(.03, .94, emergence));
     gl_FragColor = sRGBTransferEOTF(vec4(color, 1.));
     #include <colorspace_fragment>
   }
@@ -104,7 +138,7 @@ export function createCloudSky(photo: T.Texture, field: ReturnType<typeof create
     daylight: uniforms.daylight,
     update(camera: T.PerspectiveCamera, eye: T.Vector3, target: T.Vector3, time: number, emergence: number, reduced: boolean) {
       const drift = reduced ? { x: 0, y: 0, scale: 1 } : atlasCloudscapeDrift(time);
-      uniforms.coverOffset.value.set(drift.x, -drift.y, 1.04 * drift.scale);
+      uniforms.coverOffset.value.set(drift.x, -drift.y, 1.04 * drift.scale + .09 * Math.sin(emergence * Math.PI));
       uniforms.inverseProjection.value = camera.projectionMatrixInverse;
       uniforms.cameraToWorld.value = camera.matrixWorld;
       const image = photo.image as HTMLImageElement | null;

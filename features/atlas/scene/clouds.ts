@@ -3,8 +3,8 @@ import { DESTINATIONS, type Point } from "./layout";
 import { cloudFlowGLSL, createCloudField } from "./cloudField";
 import { createCloudSky } from "./cloudSky";
 
-// Different photographic samples stretch the same sky into the scene at
-// different depths. The shared weather field advects and shades every sample.
+// The horizon and broad veil use the same exposure. Use a separate cutout
+// for the cloud tops that pass in front of the islands and the lens.
 const slices = {
   left: [.001, .30, .35, .52],
   right: [.65, .37, .34, .56],
@@ -16,9 +16,9 @@ type Slice = keyof typeof slices;
 type Bank = [slice: Slice, point: Point, width: number, height: number, opacity: number];
 
 const WIDE_BANKS: Bank[] = [
-  ["left", [-17.5, -2.1, 4.4], 25, 9.2, .53],
-  ["right", [18, -.7, 3.3], 24, 8.5, .55],
-  ["crown", [-7.6, -.12, 13.7], 16.5, 3.7, .56],
+  ["left", [-17.5, -.7, 3.7], 25, 10.2, .73],
+  ["right", [19, 1.4, 3.3], 22, 9.5, .78],
+  ["crown", [-11, -1.5, 12.3], 15.5, 5.7, .68],
   ["rim", [-23, -8.9, 13], 20, 7.8, .45],
   ["left", [21, -8.4, 15], 20, 6.6, .50],
 ];
@@ -31,23 +31,36 @@ const PORTRAIT_BANKS: Bank[] = [
 ];
 
 export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, wind: { value: T.Vector2 }) {
-  const sprites: { material: T.SpriteMaterial; opacity: number }[] = [];
+  const sprites: { material: T.SpriteMaterial; opacity: number; billow: boolean }[] = [];
   const field = createCloudField(wind);
   const cloudDaylight = { value: 0 };
   const point = new T.Vector3();
   let lastTime = -1;
   let loaded = false;
   let complete!: () => void;
-  const textures = new Promise<void>((resolve) => { complete = resolve; });
+  const photoReady = new Promise<void>((resolve) => { complete = resolve; });
   const map = new T.TextureLoader().load("/atlas/arrival-cloudscape.webp", () => {
     loaded = true;
     sky.mesh.visible = true;
-    for (const { material } of sprites) material.visible = true;
+    for (const { material, billow } of sprites) if (!billow) material.visible = true;
     complete();
     redraw();
   }, undefined, complete);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = compact ? 1 : 4;
+  const puff = new T.TextureLoader();
+  const banks = ["ridge", "crown"].map((name) => {
+    let ready!: () => void;
+    const loaded = new Promise<void>((resolve) => { ready = resolve; });
+    const shape = puff.load(`/atlas/cloud-${name}.webp`, () => {
+      for (const { material } of sprites) if (material.map === shape) material.visible = true;
+      ready();
+      redraw();
+    }, undefined, ready);
+    shape.colorSpace = T.SRGBColorSpace;
+    return { shape, loaded };
+  });
+  const textures = Promise.all([photoReady, ...banks.map(({ loaded }) => loaded)]);
   const sky = createCloudSky(map, field, compact);
   group.add(sky.mesh);
 
@@ -65,16 +78,16 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
   let daylight = false;
 
   function light(material: T.SpriteMaterial, opacity: number) {
-    material.color.setHex(daylight ? 0xffffff : 0xa6cbd0);
+    material.color.setHex(daylight ? 0xffffff : 0x85add5);
     material.opacity = opacity * (daylight ? 1 : 1.06);
   }
 
-  function place([slice, point, width, height, opacity]: Bank, parent: T.Object3D) {
+  function place([slice, point, width, height, opacity]: Bank, parent: T.Object3D, shape?: T.Texture) {
     const material = new T.SpriteMaterial({
-      map, depthWrite: false, transparent: true, visible: loaded,
+      map: shape ?? map, depthWrite: false, transparent: true, visible: shape ? !!shape.image : loaded,
       alphaTest: .012, fog: false, toneMapped: false,
     });
-    const crop = { value: new T.Vector4(...slices[slice]) };
+    const crop = { value: shape ? new T.Vector4(0,0,1,1) : new T.Vector4(...slices[slice]) };
     const origin = { value: new T.Vector2(point[0] * .037, point[2] * .037 + point[1] * .02) };
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, field.uniforms);
@@ -90,10 +103,11 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
             vec2 radius = (p - .5) * vec2(1.1, .94);
             float feather = smoothstep(.0, .21, min(border.x, border.y))
               * (1. - smoothstep(.0841, .3481, dot(radius, radius)));
-            if (feather * diffuseColor.a < .012) discard;
+            if (cloudCrop.z < 1. && feather * diffuseColor.a < .012) discard;
             vec3 weather = atlasWeather(cloudOrigin + p * vec2(.54, .32), 1.);
-            vec2 sampleUv = cloudCrop.xy + (p + (weather.rg - .5) * .10) * cloudCrop.zw;
-            vec3 photo = texture2D(map, sampleUv).rgb;
+            vec2 sampleUv = cloudCrop.xy + (p + (weather.rg - .5) * .054) * cloudCrop.zw;
+            vec4 sampleCloud = texture2D(map, sampleUv);
+            vec3 photo = sampleCloud.rgb;
             float density = dot(photo, vec3(.2126, .7152, .0722));
             float vapor = smoothstep(.025, .54, density + (weather.b - .52) * .22);
             // Convert through optical depth so the inner bank remains dense
@@ -101,13 +115,19 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
             float opacity = 1. - exp2(-2.06 * feather * vapor);
             float silver = (1. - feather) * vapor * (.48 + weather.g * .52);
             vec3 scattered = mix(vec3(.24,.39,.45), vec3(.60,.68,.65), cloudDaylight);
-            diffuseColor *= vec4(mix(photo * (.78 + .32 * weather.b), scattered, silver * .38), opacity);
+            if (cloudCrop.z == 1.) {
+              float shading = smoothstep(.17, .96, density * .74 + .26 * weather.b);
+              vec3 tint = mix(vec3(.17,.28,.43),vec3(.96,.98,1.), shading);
+              diffuseColor *= vec4(tint, sampleCloud.a * smoothstep(0., .09, min(border.x,border.y)));
+            } else {
+              diffuseColor *= vec4(mix(photo * (.78 + .32 * weather.b), scattered, silver * .38), opacity);
+            }
           #endif
         `,
       );
     };
     light(material, opacity);
-    sprites.push({ material, opacity });
+    sprites.push({ material, opacity, billow: !!shape });
     const sprite = new T.Sprite(material);
     sprite.position.set(...point);
     sprite.scale.set(width, height, 1);
@@ -116,13 +136,13 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
   }
 
   const drifting = [
-    ...WIDE_BANKS.map((bank) => place(bank, wide)),
-    ...PORTRAIT_BANKS.map((bank) => place(bank, portrait)),
+    ...WIDE_BANKS.map((bank, i) => place(bank, wide, i < 3 ? banks[i % 2].shape : undefined)),
+    ...PORTRAIT_BANKS.map((bank, i) => place(bank, portrait, banks[i % 2].shape)),
   ].map((sprite, index) => ({ sprite, center: sprite.position.clone(), phase: index * 1.71 }));
 
   const wakeBanks = ([-1, 1] as const).map((side) => ({
     side,
-    sprite: place([side < 0 ? "rim" : "left", [0, 0, 0], 13, 4.9, .84], wake),
+    sprite: place([side < 0 ? "rim" : "left", [0, 0, 0], 13, 5.9, .84], wake, banks[side < 0 ? 1 : 0].shape),
   }));
   const sprays: { sprite: T.Sprite; x: number; y: number; width: number }[] = [];
   const islandBanks: { sprite: T.Sprite; center: T.Vector3; side: number; phase: number }[] = [];
@@ -133,6 +153,7 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
 
   return {
     field,
+    cloudMap: map,
     sky,
     textures,
     setCloudDaylight(lightMode: boolean) {
@@ -205,7 +226,7 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
         const part = sprite.parent ? breeze(sprite.parent, center, 1.12) : 0;
         sprite.position.x = center.x + windX * Math.sin(wave) + part * side;
         sprite.position.y = center.y + .22 * Math.cos(wave) - part * .72;
-        sprite.material.opacity = (.65 + .076 * Math.sin(wave * .81)) * (1 - Math.min(.45, part * .30));
+        sprite.material.opacity = (.79 + .076 * Math.sin(wave * .81)) * (1 - Math.min(.72, part * .52));
       }
     },
     wrapIslands(parent: T.Object3D) {
@@ -217,9 +238,9 @@ export function clouds(group: T.Object3D, compact: boolean, redraw: () => void, 
         // rock and spray while the buildings and navigable path stay clear.
         const sprite = place([
           side < 0 ? "rim" : "crown",
-          [x + side * .53 * radiusX, y - depth * .33, z + radiusZ * 1.12],
-          radiusX * 3.14, depth * .92, .65,
-        ], parent);
+          [x + side * .74 * radiusX, y - depth * .46, z + radiusZ * 1.08],
+          radiusX * 2.28, depth * 1.13, .79,
+        ], parent, banks[index % 2].shape);
         islandBanks.push({ sprite, center: sprite.position.clone(), side, phase: 1.8 * index });
       });
     },

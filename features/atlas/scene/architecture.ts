@@ -117,10 +117,11 @@ const portalFragment = `
     float ribbon=pow(.5+.5*sin(5.*a+9.*radius-phase), 4.);
     float reflectedSweep=pow(.5+.5*cos(a-phase*.59), 14.);
     float rim=smoothstep(.60, .97, radius);
-    float litEdge=exp(-pow((radius-.87)*19., 2.));
-    float fineRing=exp(-pow((radius-.72)*62.,2.)) * (.24 + .76 * reflectedSweep);
+    float litEdge=exp(-pow(abs(radius-.87)*19., 2.));
+    float fineRing=exp(-pow(abs(radius-.72)*62.,2.)) * (.24 + .76 * reflectedSweep);
     float motes = pow(.5 + .5 * cos(a * 18. - phase + sin(a * 3.)), 14.) * fineRing;
-    vec3 center=mix(vec3(.013,.052,.058),accent*.12,.40);
+    vec3 center=vec3(.018,.057,.072) + accent * (.09 + .09 * energy);
+    center += accent * ribbon * smoothstep(.16, .75, radius) * (.095 + .11 * energy);
     vec3 color=mix(center,accent,rim*(.70+.22*energy)+glow*.13*ribbon);
     vec3 edgeColor=mix(accent, vec3(1., .96, .88), .38);
     color=mix(color,edgeColor,litEdge*(.58+.24*energy));
@@ -138,7 +139,7 @@ const haloFragment = `
   uniform float daylight;
   void main() {
     float radius = length(vUv - .5) * 2.;
-    float spill = exp(-pow((radius - .58) * 6., 2.)) * (1. - smoothstep(.72, 1., radius));
+    float spill = exp(-pow(abs(radius - .58) * 6., 2.)) * (1. - smoothstep(.72, 1., radius));
     gl_FragColor = sRGBTransferEOTF(vec4(accent,spill * (.30 + energy * .30 - daylight * .06)));
     #include <colorspace_fragment>
   }
@@ -312,6 +313,27 @@ function clerestory(group: T.Object3D, p: Palette, origin: Point, radius: number
   }
 }
 
+// The same bell chamber and swept copper roof are scaled to the skyline of
+// each house. All pieces join the existing per-landmark material batches.
+function belfry(group: T.Object3D, p: Palette, roof: T.Material, window: T.Material, x: number, z: number,
+  radius: number, height: number) {
+  const stone = height - radius * 3.36;
+  column(group, p.stone, radius * .76, radius * .95, stone, [x, stone / 2, z], 12);
+  column(group, p.bronze, radius, radius * .74, radius * .31, [x, stone, z], 12);
+  const lintel = stone + radius * 1.38;
+  column(group, window, radius * .70, radius * .72, radius * 1.2, [x, stone + radius * .74, z], 12);
+  for (let i = 0; i < 8; i++) {
+    const az = i * Math.PI / 4;
+    column(group, p.stone, radius * .116, radius * .135, radius * 1.24,
+      [x + Math.cos(az) * radius * .75, stone + radius * .74, z + Math.sin(az) * radius * .75], 6);
+  }
+  column(group, p.gold, radius * 1.12, radius * .90, radius * .24, [x, lintel, z], 12);
+  column(group, roof, radius * .61, radius * 1.15, radius * .53, [x, lintel + radius * .37, z], 12);
+  column(group, roof, .01, radius * .63, radius * 1.37, [x, lintel + radius * 1.30, z], 12);
+  column(group, p.gold, .012, radius * .13, radius * .79, [x, height, z], 8);
+  mesh(group, new T.OctahedronGeometry(radius * .108), p.lamp, [x, height + radius * .35, z]);
+}
+
 function planning(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
   floor(group, p, 4.55, 3.28);
   stairs(group, p, 0, 1.52, 1.92, lighting.inlay);
@@ -329,6 +351,7 @@ function planning(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
     pillar(group, p, side * 2.06, -.78, 1.63);
     arch(group, p.stone, .42, .095, .71, .37, [side * 1.92,1.69,-.74]);
     dome(group, p, [side * 1.92,2.05,-.64], .49, p.emerald, 7);
+    belfry(group, p, p.emerald, p.glass, side * 1.56, -1.27, .28, 3.22);
   }
 }
 
@@ -339,6 +362,9 @@ function library(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
   column(group, p.blueStone, 1.2, 1.23, 1.57, [x, 1.19, z - .23], 24);
   column(group, p.stone, 1.23, 1.30, .13, [x, 1.63, z], 32);
   const windowLight = lighting.lightSurface(emissive(0xe7aa6d, 0xffaa52, .64), .64, .42, .35);
+  belfry(group, p, p.turquoise, windowLight, -2.47, -1.12, .37, 3.86);
+  belfry(group, p, p.emerald, windowLight, .65, -1.38, .34, 4.12);
+  belfry(group, p, p.turquoise, windowLight, 2.39, -1.13, .29, 3.10);
   for (let i = 0; i < 12; i++) {
     const angle = i * Math.PI * 2 / 12;
     pillar(group, p, x + Math.cos(angle) * 1.40, z + Math.sin(angle) * 1.4, 1.73, .38);
@@ -411,6 +437,7 @@ function memory(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
   }), .52, .31, .72);
   for (const side of [-1, 1]) {
     arch(group, p.emerald, .51, .13, .93, .39, [side * 1.85,1.72,-.46]);
+    belfry(group, p, p.plum, crystal, side * 1.72, -1.08, .41, 3.32);
     arch(group, p.gold, .52, .025, .95, .036, [side * 1.85,1.72,-.05]);
     const plinth = column(group, p.plum, .53, .69, .31, [side * 1.89,.44,1.03], 8);
     plinth.rotation.y = .3;
@@ -459,6 +486,7 @@ function temple(group: T.Object3D, p: Palette, lighting: EntranceLighting) {
     column(group, p.shadowStone, .51, .64, 1.94, [side * 2.40,1.24,-1.18], 8);
     clerestory(group, p, [side*2.40,2.47,-1.18], .48,.71, 7, windowLight);
     dome(group, p, [side*2.40,2.86,-1.18], .56,p.turquoise,8);
+    belfry(group, p, p.emerald, windowLight, side * 1.62, -1.58, .42, 4.24);
     for (const x of [1.4, 2.07]) lantern(group, p, [side * x, .32, 1.59], 1.18);
   }
 }

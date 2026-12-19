@@ -317,7 +317,7 @@ export default function LoginPage() {
       if (stage) transition = beginBookHandoff(stage, () => {
         markJourneyIntroPlayed(journeySessionKeys(signedInUserId).intro);
         setShowSignedInStatus(true);
-      });
+      }, () => setShowSignedInStatus(true));
     } catch {
       getBookHandoff()?.cancel();
     }
