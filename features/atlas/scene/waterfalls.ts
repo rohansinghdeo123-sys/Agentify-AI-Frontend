@@ -1,4 +1,5 @@
 import * as T from "three";
+import { cloudScatterGLSL, type createCloudVolume } from "./cloudVolume";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Point } from "./layout";
 import { mesh, randomFor } from "./primitives";
@@ -45,6 +46,7 @@ const WATER_VERTEX = `
 `;
 
 const WATER_FRAGMENT = `
+  ${cloudScatterGLSL}
   varying vec2 vUv;
   varying float vSeed;
   varying float vLayer;
@@ -92,6 +94,7 @@ const WATER_FRAGMENT = `
     float tail = 1. - smoothstep(.70 + fold * .22, 1., depth);
     float alpha = edge * tail * (.24 + .40 * body + .27 * foam) * mix(.89, .63, vLayer);
     gl_FragColor = sRGBTransferEOTF(vec4(color, alpha));
+    gl_FragColor.rgb = inCloud(gl_FragColor.rgb, 1. / gl_FragCoord.w);
     #include <colorspace_fragment>
   }
 `;
@@ -204,12 +207,13 @@ function spray(parent: T.Object3D, compact: boolean, waterTime: { value: number 
   parent.add(droplets);
 }
 
-export function waterfalls(parent: T.Object3D, compact: boolean, daylight: { value: number }, wind: { value: T.Vector2 }) {
+export function waterfalls(parent: T.Object3D, compact: boolean, daylight: { value: number },
+  wind: { value: T.Vector2 }, volume: ReturnType<typeof createCloudVolume>["uniforms"]) {
   const waterTime = { value: 0 };
   const water = new T.ShaderMaterial({
     vertexShader: WATER_VERTEX,
     fragmentShader: WATER_FRAGMENT,
-    uniforms: { time: waterTime, daylight },
+    uniforms: { time: waterTime, daylight, ...volume },
     side: T.DoubleSide,
     transparent: true,
     depthWrite: false,

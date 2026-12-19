@@ -198,7 +198,7 @@ export function createAtlas(
   key.shadow.radius = 2.1;
   scene.add(key, key.target);
   const rim = new T.DirectionalLight(0x86ffdc, 1.65);
-  rim.position.set(14, 11, -13);
+  rim.position.set(-12, 15, -16);
   scene.add(rim);
   const gutter = new T.PointLight(0xffb955, 23, 8, 2);
   gutter.position.set(-.77, .89, 10.35);
@@ -219,13 +219,13 @@ export function createAtlas(
     p.gold.metalness = .33;
     p.bronze.metalness = .26;
   }
-  const air = atmosphere(scene, compact, invalidate);
+  const air = atmosphere(scene, compact, software, invalidate);
   const flyGuide = createSkyGuide(scene, batchStaticPieces);
   const world = new T.Group();
-  scene.add(world);
-  world.add(entranceLights);
-  const islands = terrain(world, p, compact, air.daylight, air.windDirection);
-  air.wrapIslands(world);
+  // Removing point lights changes the shader program for every lit material.
+  // Keep the same light count through the reveal, even when the islands are hidden.
+  scene.add(world, entranceLights);
+  const islands = terrain(world, p, compact, air.daylight, air.windDirection, air.volume.uniforms);
   for (const { point, width } of islands.waterfallBases) air.mist(world, point, width);
   const spine = book(scene, p, !compact);
   const bookRest = spine.group.position.clone();
@@ -333,7 +333,11 @@ export function createAtlas(
   const textures = dressAtlas(renderer,
     { rock: islands.rock, stone: p.stone, paving: road.paving, cover: spine.cover },
     { compact, software }, invalidate);
-  for (const material of [islands.rock, p.stone, road.paving]) air.applyCloudShadows(material);
+  scene.traverse((part) => {
+    if (part instanceof T.Mesh && part.material instanceof T.MeshStandardMaterial) {
+      air.applyWeather(part.material);
+    }
+  });
   let cloudEmergence = 1;
   let revealingLandscape = false;
 
@@ -355,6 +359,8 @@ export function createAtlas(
     world.visible = rise > 0;
     world.scale.set(1, profileRise, 1);
     world.position.y = -3.2 * (1 - rise);
+    entranceLights.scale.copy(world.scale);
+    entranceLights.position.copy(world.position);
     islands.setReveal(rise);
     // Keep the foot of the causeway at the book as its far end rises with the islands.
     const roadLift = -world.position.y / profileRise;
@@ -471,7 +477,7 @@ export function createAtlas(
     air.moveLandscape(atmosphereTime);
     road.lightTime.value = atmosphereTime;
     camera.updateMatrixWorld();
-    air.moveClouds(atmosphereTime, frameSeconds, camera, centers[selected], reduced);
+    air.moveClouds(atmosphereTime, frameSeconds, reduced);
     air.sky.update(camera, homeEye, homeTarget, atmosphereTime, cloudEmergence, reduced);
     north.rotation.y = compassAngle + Math.sin(atmosphereTime * .78) * .16;
     if (masteredAt !== null) {
@@ -495,8 +501,8 @@ export function createAtlas(
       landmarkEnergy[index] = energy;
       if (world.visible) {
         haven.setLighting(energy, atmosphereTime, air.daylight.value > 0);
-        lamps[index].intensity = 15 + 21 * energy;
       }
+      lamps[index].intensity = world.visible ? 15 + 21 * energy : 0;
     });
     try {
       syncResolution(introMoving || flight !== null || orbiting, introMoving && revealingLandscape);
@@ -527,6 +533,7 @@ export function createAtlas(
   }
 
   function renderScene() {
+    air.volume.render(renderer, camera, world, cloudEmergence);
     const updatesShadows = renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate;
     if (focusPass && selected >= 0 && !flight && !reduced) {
       camera.getWorldDirection(viewDirection);
@@ -657,7 +664,7 @@ export function createAtlas(
     homeTarget.set(...framing.target);
     profileRise = framing.rise;
     const portrait = width / height <= .58;
-    air.setCloudPortrait(width / height < .8);
+    air.volume.resize(width, height);
     spine.group.scale.x = portrait ? .95 : 1;
     introEye.set(portrait ? -.5 : 1.05, portrait ? 6.2 : 7.35, portrait ? 20.6 : 24);
     introTarget.x = width / height < 1 ? 3.3 : 2.65;
@@ -672,6 +679,7 @@ export function createAtlas(
     }
     if (introElapsed === null) {
       world.scale.y = profileRise;
+      entranceLights.scale.copy(world.scale);
       updateLandmarkBounds();
       if (newPose) renderer.shadowMap.needsUpdate = true;
     }
@@ -862,12 +870,12 @@ export function createAtlas(
     fill.intensity = daylight ? 1.40 : .97;
     fill.color.setHex(daylight ? 0xe2f4ff : 0x9bbfee);
     fill.groundColor.setHex(daylight ? 0x69969e : 0x23304c);
-    fog.color.setHex(daylight ? 0xb7cede : 0x31496a);
-    fog.density = daylight ? .0115 : .013;
+    fog.color.setHex(daylight ? 0xaccfe0 : 0x31517a);
+    fog.density = daylight ? .012 : .014;
     key.color.setHex(daylight ? 0xffebc9 : 0xffd29b);
-    key.intensity = daylight ? 2.6 : 1.62;
+    key.intensity = daylight ? 2.25 : 1.38;
     rim.color.setHex(daylight ? 0xfff1d4 : 0x75caff);
-    rim.intensity = daylight ? 2.1 : 1.86;
+    rim.intensity = daylight ? 3.05 : 2.35;
     scene.environmentIntensity = daylight ? .54 : .39;
     spine.cover.color.setHex(daylight ? 0x309684 : 0x208d80);
     renderer.toneMappingExposure = daylight ? 1.09 : 1.02;
@@ -963,6 +971,7 @@ export function createAtlas(
           const warmTarget = new T.WebGLRenderTarget(32, 32);
           renderer.setRenderTarget(warmTarget);
           try {
+            air.volume.render(renderer, camera, world, 0);
             renderer.render(scene, camera);
             shadowProfile = profileRise;
           } finally {
@@ -1071,6 +1080,7 @@ export function createAtlas(
       environment?.dispose();
       reflection?.dispose();
       air.field.uniforms.cloudFlow.value.dispose();
+      air.volume.dispose();
       focusPass?.dispose();
       key.shadow.dispose();
       renderer.dispose();

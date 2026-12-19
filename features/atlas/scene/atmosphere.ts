@@ -1,8 +1,9 @@
 import * as T from "three";
 import { mesh, randomFor } from "./primitives";
 import { clouds } from "./clouds";
-import { cloudFlowGLSL } from "./cloudField";
+import { cloudFlowGLSL, cloudPanoramaGLSL } from "./cloudField";
 import { landscape } from "./landscape";
+import { cloudScatterGLSL } from "./cloudVolume";
 
 const waterVertex = `
   varying vec3 world;
@@ -21,6 +22,8 @@ const waterFragment = `
   uniform sampler2D reflectionMap;
   uniform vec2 wind;
   ${cloudFlowGLSL}
+  ${cloudPanoramaGLSL}
+  ${cloudScatterGLSL}
   void main() {
     vec3 view=normalize(cameraPosition-world);
     vec2 drift = world.xz - wind * time * .12;
@@ -30,7 +33,7 @@ const waterFragment = `
     vec3 n = normalize(vec3(.12 * swell.x + .086 * chop.x, 1., .23 * swell.y + .17 * chop.y));
     vec3 ray = reflect(-view, n);
     vec2 uv = vec2(.5 + .53 * ray.x, .18 + .93 * ray.y);
-    vec3 bank = texture2D(reflectionMap, clamp(uv, .002, .998)).rgb;
+    vec3 bank = rollingFront(reflectionMap, uv, uv.y);
     float shine = pow(max(0., dot(ray, normalize(vec3(-.34,.52,-.80)))), 120.);
     float fresnel = pow(1. - clamp(dot(view,n), 0., 1.), 3.);
     vec3 deep = mix(vec3(.018,.062,.116), vec3(.055,.224,.335), daylight);
@@ -40,29 +43,35 @@ const waterFragment = `
     color += vec3(1.,.63,.23) * gutter * (.27 + .61 * abs(chop.x));
     float shore = smoothstep(.32,.61, view.y + (cloud.r-.5)*.145);
     float edge = 1. - smoothstep(31.,63.,length(world.xz));
-    float alpha = reveal * edge * shore * (.96 - .21 * cloud.b);
+    float shadow = smoothstep(.29, .67, cloud.r * .72 + cloud.b * .28);
+    color *= 1. - .19 * shadow;
+    // The opened book shades the water immediately below the page block.
+    vec2 book = abs(world.xz - vec2(-.56,8.5)) - vec2(7.4,2.75);
+    color *= 1. - .49 * (1. - smoothstep(-.7,1.7,max(book.x,book.y) + .21 * chop.x));
+    float alpha = reveal * edge * shore * (.90 - .24 * cloud.b);
     gl_FragColor=sRGBTransferEOTF(vec4(color, alpha));
+    gl_FragColor.rgb = inCloud(gl_FragColor.rgb, 1. / gl_FragCoord.w);
     #include <colorspace_fragment>
   }
 `;
 
-export function atmosphere(parent: T.Scene, compact: boolean, redraw: () => void) {
+export function atmosphere(parent: T.Scene, compact: boolean, software: boolean, redraw: () => void) {
   const group = new T.Group();
   group.name = "Atlas atmosphere";
   parent.add(group);
   const daylight = { value: 0 };
   const waterTime = { value: 0 };
-  const windDirection = { value: new T.Vector2(.64, -.28) };
-  const cloudLayer = clouds(group, compact, redraw, windDirection);
+  const windDirection = { value: new T.Vector2(.64, .28) };
+  const cloudLayer = clouds(group, compact, software, redraw, windDirection);
   const reveal = { value: 1 };
   const water = mesh(group, new T.PlaneGeometry(130, 130), new T.ShaderMaterial({
     vertexShader: waterVertex, fragmentShader: waterFragment, transparent: true, depthWrite: false,
-    uniforms: { ...cloudLayer.field.uniforms, time: waterTime, daylight, wind: windDirection,
+    uniforms: { ...cloudLayer.field.uniforms, ...cloudLayer.volume.uniforms, time: waterTime, daylight, wind: windDirection,
       reveal, reflectionMap: { value: cloudLayer.cloudMap } },
   }), [0, -1.45, 0]);
   water.rotation.x = -Math.PI / 2;
   water.renderOrder = -1;
-  const horizon = landscape(group, compact, { time: waterTime, daylight, wind: windDirection }, cloudLayer.field.uniforms);
+  const horizon = landscape(group, compact, { time: waterTime, daylight, wind: windDirection }, cloudLayer.field.uniforms, cloudLayer.volume.uniforms);
 
   // The established sky pattern is independent of the cloud bank count.
   const random = randomFor(compact ? 3270378621 : 2639693888);

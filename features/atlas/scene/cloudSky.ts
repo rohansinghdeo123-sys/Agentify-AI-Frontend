@@ -1,6 +1,7 @@
 import * as T from "three";
 import { atlasCloudscapeDrift } from "../atmosphereClock";
-import { cloudFlowGLSL, type createCloudField } from "./cloudField";
+import { cloudFlowGLSL, cloudPanoramaGLSL, type createCloudField } from "./cloudField";
+import { cloudScatterGLSL, type createCloudVolume } from "./cloudVolume";
 
 const skyVertex = `
   uniform mat4 inverseProjection;
@@ -28,6 +29,8 @@ const skyFragment = `
   uniform float emergence;
   uniform float daylight;
   ${cloudFlowGLSL}
+  ${cloudPanoramaGLSL}
+  ${cloudScatterGLSL}
 
   vec3 wash(vec3 color, vec4 tint) {
     return mix(color, tint.rgb, tint.a);
@@ -38,10 +41,8 @@ const skyFragment = `
     return clamp(.5 + dot((p - .5) * viewport, axis) / dot(abs(axis), viewport), 0., 1.);
   }
 
-  // Two different depth ranges share the wind but have independent parallax.
-  // Clouds at the horizon break up against blue sky as the camera clears them.
   vec3 cloudHorizon(vec2 p, vec2 uv, vec3 noise, vec3 nearBank) {
-    vec2 ray = p + cameraShift * .55;
+    vec2 ray = p + cameraShift;
     vec2 distant = vec2((ray.x - .5) * aspect, ray.y);
     vec3 cirrus = atlasWeather(distant * vec2(.21, 1.25) + noise.xy * .024, .24);
     float high = smoothstep(.38, 1.14, ray.y);
@@ -53,22 +54,26 @@ const skyFragment = `
     float distance2 = dot(sun, sun);
     air += mix(vec3(.06,.11,.15), vec3(.26,.17,.066), daylight) * exp(-distance2 * 7.);
     float sides = smoothstep(.08, .53, abs(ray.x - .52));
-    float rim = .55 + .20 * sides + .085 * (noise.r - .5) + .035 * (cirrus.g - .5);
+    float rim = .59 + .235 * sides + .085 * (noise.r - .5) + .035 * (cirrus.g - .5);
     // Let side banks wrap around a tall screen instead of stretching the
     // bright centre of the panorama over both sides of the map.
     float tall = 1. - smoothstep(.6, 1.25, aspect);
-    vec2 bankUV = vec2(mix(uv.x, ray.x, tall * .62), uv.y + .19 - .11 * sides);
-    vec3 bank = texture2D(skyPhoto, 1. - abs(1. - mod(bankUV, 2.))).rgb;
+    vec2 bankUV = vec2(uv.x, uv.y + .105 - .084 * sides);
+    bankUV.x += tall * .211 * smoothstep(0., .22, abs(ray.x - .5)) * sign(ray.x - .5);
+    bankUV.y = mix(bankUV.y, .55 + (ray.y - .5) * .95, tall);
+    vec3 bank = rollingFront(skyPhoto, bankUV, ray.y);
     float tone = dot(sRGBTransferOETF(vec4(bank, 1.)).rgb, vec3(.23,.67,.10));
     float edge = ray.y - rim - .20 * (tone - .6);
     float vapor = 1. - smoothstep(-.073, .041, edge);
-    vec3 white = mix(vec3(.36,.51,.65), vec3(1.,.995,.966), smoothstep(.12,.99,tone));
-    vec3 silver = mix(vec3(.035,.084,.16), vec3(.44,.63,.76), pow(tone, 2.2));
+    vec3 white = mix(vec3(.245,.41,.54), vec3(1.,.985,.918), smoothstep(.05,.99,tone));
+    vec3 silver = mix(vec3(.043,.098,.172), vec3(.47,.65,.82), pow(tone, 2.2));
     vec3 cumulus = mix(silver, white, daylight);
     cumulus += vec3(.14,.11,.06) * exp(-abs(edge) * 37.) * (.4 + .6 * daylight);
     float low = smoothstep(.31, .59, ray.y);
     vec3 base = mix(nearBank * vec3(.86,.99,1.08), cumulus, .46 + .54 * low);
-    return mix(air, base, vapor);
+    float beam = exp(-abs(dot(ray - vec2(.31,.72), vec2(.87,.48))) * 6.);
+    vec3 radiance = mix(vec3(.042,.087,.14),vec3(.15,.105,.056),daylight);
+    return mix(air, base, vapor) + radiance * beam * (.55 + cirrus.g * .6);
   }
 
   void main() {
@@ -80,7 +85,7 @@ const skyFragment = `
     vec2 cursor = (skyUV - cloudGust.xy) * vec2(1., .78);
     float influence = cloudGust.z * (1. - smoothstep(.01, .14, dot(cursor, cursor)));
     vec2 curl = vec2(-cursor.y, cursor.x) * influence;
-    photoUV += emergence * viewportCrop * (cameraShift + (field.rg - .5) * .019 + curl * .068);
+    photoUV += emergence * viewportCrop * (cameraShift + (field.rg - .5) * .012 + curl * .056);
     // Mirrored overscan keeps the textured horizon continuous during orbits.
     photoUV = 1. - abs(1. - mod(photoUV, 2.));
     vec3 photo = texture2D(skyPhoto, photoUV).rgb;
@@ -102,13 +107,16 @@ const skyFragment = `
     color += emergence * (field.b - .5) * .033;
     color = mix(color, cloudHorizon(skyUV, photoUV, field, color), smoothstep(.03, .94, emergence));
     gl_FragColor = sRGBTransferEOTF(vec4(color, 1.));
+    gl_FragColor.rgb = inCloud(gl_FragColor.rgb, 120.);
     #include <colorspace_fragment>
   }
 `;
 
-export function createCloudSky(photo: T.Texture, field: ReturnType<typeof createCloudField>, compact: boolean) {
+export function createCloudSky(photo: T.Texture, field: ReturnType<typeof createCloudField>, compact: boolean,
+  volume: ReturnType<typeof createCloudVolume>["uniforms"]) {
   const uniforms = {
     ...field.uniforms,
+    ...volume,
     skyPhoto: { value: photo },
     inverseProjection: { value: new T.Matrix4() },
     cameraToWorld: { value: new T.Matrix4() },
@@ -148,8 +156,8 @@ export function createCloudSky(photo: T.Texture, field: ReturnType<typeof create
       camera.getWorldDirection(direction);
       reference.subVectors(target, eye).normalize();
       uniforms.cameraShift.value.set(
-        (direction.x - reference.x) * .12 + (camera.position.x - eye.x) * .0014,
-        (direction.y - reference.y) * .14 + (camera.position.y - eye.y) * .0017,
+        (direction.x - reference.x) * .36 + (camera.position.x - eye.x) * .004,
+        (direction.y - reference.y) * .52 + (camera.position.y - eye.y) * .005,
       );
       uniforms.emergence.value = emergence;
       uniforms.light.value.x = .86 + .14 * Math.cos(time * .17);

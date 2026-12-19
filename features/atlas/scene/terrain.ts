@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { createCloudVolume } from "./cloudVolume";
 import { DESTINATIONS, type Point } from "./layout";
 import { material, mesh, randomFor, rod, type Palette } from "./primitives";
 import { waterfalls } from "./waterfalls";
@@ -276,7 +277,8 @@ function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: {
   return wind;
 }
 
-export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylight: { value: number }, windDirection: { value: T.Vector2 }) {
+export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylight: { value: number },
+  windDirection: { value: T.Vector2 }, volume: ReturnType<typeof createCloudVolume>["uniforms"]) {
   const group = new T.Group();
   group.name = "Floating islands and forest";
   parent.add(group);
@@ -352,6 +354,6 @@ export function terrain(parent: T.Object3D, p: Palette, compact: boolean, daylig
   return {
     group, rock: rough, wind,
     setReveal(progress: number) { reveal.value = progress; },
-    ...waterfalls(group, compact, daylight, windDirection),
+    ...waterfalls(group, compact, daylight, windDirection, volume),
   };
 }

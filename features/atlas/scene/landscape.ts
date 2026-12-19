@@ -1,6 +1,7 @@
 import * as T from "three";
 import { cloudFlowGLSL, type createCloudField } from "./cloudField";
 import { mesh } from "./primitives";
+import { cloudScatterGLSL, type createCloudVolume } from "./cloudVolume";
 
 type Weather = {
   time: { value: number };
@@ -12,7 +13,7 @@ type CloudUniforms = ReturnType<typeof createCloudField>["uniforms"];
 const cloudShadow = /* glsl */ `
   ${cloudFlowGLSL}
   float weatherShadow(vec2 point) {
-    vec3 density = atlasWeather(point * .024, 1.);
+    vec3 density = atlasWeather(point * .023, .85);
     return smoothstep(.29, .67, density.r * .72 + density.b * .28);
   }
 `;
@@ -77,7 +78,8 @@ function addDistantBirds(parent: T.Object3D, weather: Weather, reveal: { value: 
   return birdsInFlight;
 }
 
-export function landscape(parent: T.Object3D, compact: boolean, weather: Weather, clouds: CloudUniforms) {
+export function landscape(parent: T.Object3D, compact: boolean, weather: Weather, clouds: CloudUniforms,
+  volume: ReturnType<typeof createCloudVolume>["uniforms"]) {
   const reveal = { value: 1 };
   const birds = compact ? null : addDistantBirds(parent, weather, reveal);
   // Only touch GPU uniforms when the shared world clock or its reveal changes.
@@ -87,14 +89,15 @@ export function landscape(parent: T.Object3D, compact: boolean, weather: Weather
   }
 
   const materials = new WeakSet<T.MeshStandardMaterial>();
-  function applyCloudShadows(material: T.MeshStandardMaterial) {
+  function applyWeather(material: T.MeshStandardMaterial) {
     if (materials.has(material)) return;
     materials.add(material);
     const baseCompile = material.onBeforeCompile;
     const baseKey = material.customProgramCacheKey();
-    material.customProgramCacheKey = () => `${baseKey}:atlas-cloud-shadows`;
+    material.customProgramCacheKey = () => `${baseKey}:atlas-weather`;
     material.onBeforeCompile = (shader, renderer) => {
       baseCompile.call(material, shader, renderer);
+      Object.assign(shader.uniforms, volume);
       shader.uniforms.cloudFlow = clouds.cloudFlow;
       shader.uniforms.cloudAdvection = clouds.cloudAdvection;
       shader.vertexShader = shader.vertexShader.replace("#include <common>", `
@@ -112,14 +115,18 @@ export function landscape(parent: T.Object3D, compact: boolean, weather: Weather
         #include <common>
         varying vec2 atlasShadowPoint;
         ${cloudShadow}
+        ${cloudScatterGLSL}
       `).replace("#include <lights_fragment_end>", `
         #include <lights_fragment_end>
-        float shade = 1. - .16 * weatherShadow(atlasShadowPoint);
+        float shade = 1. - .28 * weatherShadow(atlasShadowPoint);
         reflectedLight.directDiffuse *= shade;
         reflectedLight.directSpecular *= shade;
+      `).replace("#include <colorspace_fragment>", `
+        gl_FragColor.rgb = inCloud(gl_FragColor.rgb, 1. / gl_FragCoord.w);
+        #include <colorspace_fragment>
       `);
     };
   }
 
-  return { setWorldReveal, applyCloudShadows };
+  return { setWorldReveal, applyWeather };
 }

@@ -105,3 +105,18 @@ export const cloudFlowGLSL = `
     return large;
   }
 `;
+
+// Two offset wind phases crossfade before either resets. The horizon and
+// its reflection move continuously downwind without a visible panorama seam.
+export const cloudPanoramaGLSL = `
+  vec3 sweptBank(sampler2D photo, vec2 uv, float phase, vec2 travel) {
+    vec2 moving = uv + (phase - .5) * travel;
+    return texture2D(photo, 1. - abs(1. - mod(moving, 2.))).rgb;
+  }
+  vec3 rollingFront(sampler2D photo, vec2 uv, float elevation) {
+    float phase = fract(-cloudAdvection.x * 2.55);
+    vec2 travel = vec2(-.131, .018) * (.75 + .55 * (1. - smoothstep(.2, .85, elevation)));
+    return mix(sweptBank(photo, uv, phase, travel), sweptBank(photo, uv, fract(phase + .5), travel),
+               smoothstep(.18, .82, abs(phase * 2. - 1.)));
+  }
+`;
