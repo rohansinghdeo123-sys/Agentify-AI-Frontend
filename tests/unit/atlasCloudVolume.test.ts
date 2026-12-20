@@ -33,29 +33,72 @@ describe("Atlas cloud depth and motion", () => {
     cloudFlow.value.dispose();
   });
 
-  it("matches the rendered viewport during the crossing and restores full detail at rest", () => {
+  it("matches the moving viewport and restores full detail at rest", () => {
     const field = createCloudField({ value: new T.Vector2(.64, .28) });
     const volume = createCloudVolume(field, { value: 1 }, false, false);
     const camera = new T.PerspectiveCamera();
     const world = new T.Group();
-    const frames: number[][] = [];
+    const frames: number[] = [];
     const renderer = {
       domElement: { width: 1920, height: 1080 },
       getRenderTarget: () => null,
       setRenderTarget: vi.fn(),
       render(mesh: T.Mesh<T.BufferGeometry, T.ShaderMaterial>) {
         const u = mesh.material.uniforms;
-        frames.push([u.passage.value, u.samples.value]);
+        frames.push(u.samples.value);
       },
     } as unknown as T.WebGLRenderer;
     volume.resize(1920, 1080);
-    volume.render(renderer, camera, world, 0, 1, new T.Vector2(1280, 720), true);
+    volume.render(renderer, camera, world, new T.Vector2(1280, 720), true);
     expect(volume.uniforms.atlasPixel.value.toArray()).toEqual([1 / 1280, 1 / 720]);
-    volume.render(renderer, camera, world, 1);
+    volume.render(renderer, camera, world);
     expect(volume.uniforms.atlasPixel.value.toArray()).toEqual([1 / 1920, 1 / 1080]);
-    expect(frames[0][0]).toBe(1);
-    expect(frames[1][0]).toBe(0);
-    expect(frames[0][1]).toBeLessThan(frames[1][1]);
+    expect(frames).toEqual([17, 24]);
+    volume.dispose();
+    field.uniforms.cloudFlow.value.dispose();
+  });
+
+  it("only displays complete cloud fields and abandons in-flight strips on camera or weather changes", () => {
+    const field = createCloudField({ value: new T.Vector2(.64, .28) });
+    const volume = createCloudVolume(field, { value: 1 }, false, false);
+    volume.resize(801, 425);
+    const camera = new T.PerspectiveCamera();
+    const world = new T.Group();
+    const bands: number[][] = [];
+    const renderer = {
+      domElement: { width: 801, height: 425 },
+      getRenderTarget: () => null,
+      setRenderTarget: (target: T.WebGLRenderTarget | null) => {
+        if (target) bands.push(target.scissorTest ? target.scissor.toArray() : []);
+      },
+      render: vi.fn(),
+    } as unknown as T.WebGLRenderer;
+    let t = 1;
+    function advance() {
+      t += 1 / 60;
+      field.step(t, 1 / 60, false);
+      volume.render(renderer, camera, world, undefined, false, t);
+    }
+    const { atlasVapor, atlasNextVapor, atlasBlend } = volume.uniforms;
+    advance();
+    const first = atlasVapor.value;
+    advance();
+    advance();
+    expect(atlasNextVapor.value).toBe(first);
+    advance();
+    expect(atlasNextVapor.value).not.toBe(first);
+    expect(bands.slice(1)).toEqual([[0, 0, 267, 425], [267, 0, 267, 425], [534, 0, 267, 425]]);
+    advance();
+    expect(atlasBlend.value).toBeCloseTo(1 / 3);
+    camera.position.x++;
+    camera.updateMatrixWorld();
+    advance();
+    expect(bands.at(-1)).toEqual([]);
+    expect(atlasBlend.value).toBe(0);
+    field.point(.1, .2, t);
+    field.point(.5, .8, t + .01);
+    advance();
+    expect(bands.at(-1)).toEqual([]);
     volume.dispose();
     field.uniforms.cloudFlow.value.dispose();
   });
@@ -81,14 +124,14 @@ describe("Atlas cloud depth and motion", () => {
         const u = mesh.material.uniforms;
         expect(u.cameraToWorld.value).toBe(camera.matrixWorld);
         expect(u.inverseProjection.value).toBe(camera.projectionMatrixInverse);
-        expect(u.cloudAdvection).toBe(field.uniforms.cloudAdvection);
+        expect(u.cloudAdvection.value).toBe(field.uniforms.cloudAdvection.value);
         expect(u.worldLift.value.toArray()).toEqual([portrait.rise, -1.6]);
         expect(u.vapor.value).toBeInstanceOf(T.Data3DTexture);
         throw new Error("interrupted");
       },
     } as unknown as T.WebGLRenderer;
     volume.resize(390, 844);
-    expect(() => volume.render(renderer, camera, world, 1)).toThrow("interrupted");
+    expect(() => volume.render(renderer, camera, world)).toThrow("interrupted");
     expect(setRenderTarget).toHaveBeenLastCalledWith(previous);
     expect(volume.uniforms.atlasPixel.value.toArray()).toEqual([1 / 780, 1 / 1688]);
     expect(setRenderTarget.mock.calls[0][0].texture).toBe(volume.uniforms.atlasVapor.value);

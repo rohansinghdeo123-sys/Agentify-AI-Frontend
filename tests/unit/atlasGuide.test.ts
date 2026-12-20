@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as T from "three";
-import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_FLIGHT_MS, ATLAS_INTRO_MS, ATLAS_MARKERS_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasCloudFlight } from "@/features/atlas/scene/presentation";
+import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_INTRO_MS, ATLAS_MARKERS_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasCloudFlight } from "@/features/atlas/scene/presentation";
 import { createSkyGuide, guidePose } from "@/features/atlas/scene/skyGuide";
 import { DESTINATIONS, overviewCamera } from "@/features/atlas/scene/layout";
 
@@ -8,7 +8,7 @@ describe("Atlas guide", () => {
   const stops = [{ x: .74, y: .68 }, { x: .26, y: .46 }, { x: .78, y: .38 }, { x: .7, y: .24 }];
 
   it.each([.46, .75, 1, 1.78, 2.2])("escorts each marker before leaving the scene at aspect %s", (aspect) => {
-    expect(guidePose(-ATLAS_FLIGHT_MS, aspect, stops).span).toBe(0);
+    expect(guidePose(-ATLAS_BOOK_ENTRANCE_MS, aspect, stops).span).toBe(0);
     const close = guidePose(2200 - ATLAS_BOOK_ENTRANCE_MS, aspect, stops);
     const turn = guidePose(ATLAS_MARKERS_MS, aspect, stops);
     expect(close.depth).toBeLessThan(turn.depth);
@@ -49,21 +49,21 @@ describe("Atlas guide", () => {
       expect(Math.abs(point.x - site.x)).toBeLessThan(.32);
       expect(Math.abs(point.y - site.y)).toBeLessThan(.23);
     }
-    for (const t of [ATLAS_INTRO_MS, null, -ATLAS_FLIGHT_MS]) {
+    for (const t of [ATLAS_INTRO_MS, null, -ATLAS_BOOK_ENTRANCE_MS]) {
       fly(camera, t, portal, view.rise, 0);
       expect(bird.visible).toBe(false);
     }
   });
 
-  it("travels forward through the bank then joins the original book pose", () => {
+  it("moves immediately with the book and settles into the opening pose", () => {
     let prev = 1;
-    for (let ms = 0; ms <= ATLAS_FLIGHT_MS; ms += 20) {
+    for (let ms = 0; ms <= ATLAS_BOOK_ENTRANCE_MS; ms += 20) {
       const frame = atlasCloudFlight(ms);
       expect(frame.distance).toBeLessThanOrEqual(prev);
       prev = frame.distance;
     }
-    expect(atlasCloudFlight(1600).passage).toBe(1);
-    expect(atlasCloudFlight(1600).distance * 29).toBeCloseTo(12.2, 0);
-    expect(atlasCloudFlight(ATLAS_FLIGHT_MS)).toMatchObject({ distance: 0, passage: 0, roll: 0, horizon: 0 });
+    expect(atlasCloudFlight(0)).toEqual({ distance: 1, steer: 0, roll: 0 });
+    expect(atlasCloudFlight(745).distance).toBeCloseTo(.5);
+    expect(atlasCloudFlight(1490)).toEqual({ distance: 0, steer: 0, roll: 0 });
   });
 });

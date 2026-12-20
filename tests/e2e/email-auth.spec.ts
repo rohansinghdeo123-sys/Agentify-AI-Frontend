@@ -160,10 +160,10 @@ test("a returning email user can request a reset and sign in", async ({ page, is
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect.poll(() => account.profileRequests.length).toBeGreaterThan(0);
   await expect(page.locator('[aria-labelledby="learning-journey-title"]')).toHaveAttribute("data-atlas", "fallback");
-  await expect(page.locator("[data-book-handoff]")).toHaveCount(0);
+  await expect(page.locator("[data-atlas-arrival]")).toHaveCount(0);
 });
 
-test.describe("login book handoff", () => {
+test.describe("login to Atlas handoff", () => {
   function emailSubmit(page: Page) {
     return page.getByRole("region", { name: "Sign in with email", exact: true })
       .getByRole("button", { name: "Sign in", exact: true });
@@ -175,7 +175,7 @@ test.describe("login book handoff", () => {
     await page.getByLabel("Password", { exact: true }).fill(password);
   }
 
-  test("the cloud bridge appears on Login while the dashboard and artwork are delayed", async ({ page }) => {
+  test("delayed navigation stays skippable without showing a separate cloud scene", async ({ page }) => {
     await mockEmailAccount(page, true);
     await page.route("**/atlas/arrival-cloudscape.webp", (route) => route.abort());
     let allowDashboard!: () => void;
@@ -191,12 +191,13 @@ test.describe("login book handoff", () => {
     const skip = bridge.getByRole("button", { name: "Skip intro" });
     try {
       await emailSubmit(page).click();
-      await expect(bridge).toHaveAttribute("data-atlas-arrival", "clouds");
-      await expect(bridge.locator('[data-atlas-cloudscape="arrival"]')).toBeVisible();
+      await expect(bridge).toHaveAttribute("data-atlas-arrival", "entering");
+      await expect(bridge.locator("[data-atlas-cloudscape]")).toHaveCount(0);
+      await expect(bridge).toHaveCSS("background-image", "none");
       await expect(skip).toBeVisible();
       await expect(page).toHaveURL(/\/login$/);
       await expect(bridge.locator("canvas")).toHaveCount(0);
-      await expect(page.locator("[data-login-book-stage]")).toHaveAttribute("inert", "");
+      await expect(page.locator("[data-login-stage]")).toHaveAttribute("inert", "");
       await skip.click();
       await expect(bridge).toHaveCount(0);
     } finally {
@@ -206,6 +207,9 @@ test.describe("login book handoff", () => {
     await expect(page).toHaveURL(/\/dashboard$/);
     const atlas = page.locator('[aria-labelledby="learning-journey-title"]');
     await expect(atlas.getByRole("button", { name: "Preview Planning" })).toBeVisible();
+    if (nativeWebGL) {
+      await expect(atlas.locator("canvas")).toHaveAttribute("data-atlas-sky", "live", { timeout: 45_000 });
+    }
     await expect(bridge).toHaveCount(0);
   });
 
@@ -217,7 +221,7 @@ test.describe("login book handoff", () => {
       const retiredScenery: string[] = [];
       page.on("request", (request) => {
         const path = new URL(request.url()).pathname;
-        if (/\/atlas\/(?:cloud-(?:crown|ridge|veil)|arrival-ridges)\.webp$/.test(path)) retiredScenery.push(path);
+        if (/\/atlas\/(?:entry-book-[\w-]+|rock-[\w-]+|cloud-veil|arrival-ridges)\.webp$/.test(path)) retiredScenery.push(path);
       });
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
@@ -283,26 +287,15 @@ test.describe("login book handoff", () => {
       const root = page.locator("html");
       await expect(root).toHaveAttribute("data-theme", theme);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      const book = page.locator("[data-login-atlas-book]:visible");
       const form = page.locator('[data-auth-mode="signin"]:visible');
-      await expect(book).toBeVisible();
-      await expect(book).toHaveCSS("pointer-events", "none");
-      await expect(book).toHaveCSS("background-image", /^url\(/);
+      await expect(page.locator("[data-login-atlas-book]")).toHaveCount(0);
       await expect(form).toBeVisible();
-      const bookRect = (await book.boundingBox())!;
       const formRect = (await form.boundingBox())!;
-      expect(bookRect.height).toBeGreaterThan(bookRect.width);
-      if (isMobile) {
-        expect(bookRect.y - formRect.y - formRect.height).toBeGreaterThan(12);
-        expect(bookRect.x + bookRect.width / 2).toBeCloseTo(formRect.x + formRect.width / 2, 0);
-        expect(formRect.width).toBeGreaterThan((page.viewportSize()?.width ?? 0) * .8);
-      } else {
-        expect(bookRect.x - formRect.x - formRect.width).toBeGreaterThan(20);
-        expect(bookRect.y + bookRect.height / 2).toBeCloseTo(formRect.y + formRect.height / 2, 0);
-        expect(bookRect.width).toBeGreaterThan(240);
-      }
+      const width = await page.evaluate(() => document.documentElement.clientWidth);
+      expect(formRect.x + formRect.width / 2).toBeCloseTo(width / 2, 0);
+      expect(formRect.width).toBeGreaterThan(isMobile ? width * .8 : 580);
       await page.getByRole("button", { name: "Sign in with email" }).click({ trial: true });
-      await page.screenshot({ path: testInfo.outputPath("entry-book-" + theme + ".png"), fullPage: true, animations: "disabled" });
+      await page.screenshot({ path: testInfo.outputPath("login-" + theme + ".png"), fullPage: true, animations: "disabled" });
 
       await enterEmailCredentials(page);
       await emailSubmit(page).click();
@@ -317,7 +310,7 @@ test.describe("login book handoff", () => {
       expect(await canvas.evaluate((element) =>
         (element as HTMLCanvasElement).getContext("webgl2")?.getContextAttributes()?.alpha)).toBe(true);
       await expect(root).toHaveAttribute("data-theme", theme);
-      await expect(root).toHaveAttribute("data-test-book-bridge", "clouds,clearing");
+      await expect(root).toHaveAttribute("data-test-book-bridge", "entering,clearing");
       await expect(page.locator("[data-atlas-arrival]")).toHaveCount(0);
       await expect(root).not.toHaveAttribute("data-test-atlas-canvas-replaced", "true");
       if (isMobile) {
@@ -331,10 +324,11 @@ test.describe("login book handoff", () => {
       await expect(canvas).toHaveCount(1);
       await expect(root).not.toHaveAttribute("data-test-atlas-canvas-replaced", "true");
       await expect(atlas.getByRole("list", { name: "Explore the learning path" }).getByRole("button")).toHaveCount(4);
-      const photograph = atlas.locator('[data-atlas-cloudscape="world"]');
-      await expect(photograph).toBeVisible();
-      expect(await photograph.evaluate((element) => getComputedStyle(element, "::before").backgroundImage))
-        .toContain("/atlas/arrival-cloudscape.webp");
+      await expect(atlas.locator("[data-atlas-cloudscape]")).toHaveCount(0);
+      const surface = (await canvas.locator("..").boundingBox())!;
+      const frame = (await atlas.boundingBox())!;
+      expect(surface.width).toBeCloseTo(frame.width, 0);
+      expect(surface.height).toBeCloseTo(frame.height, 0);
       await page.screenshot({ path: testInfo.outputPath("atlas-" + theme + ".png"), animations: "disabled" });
       expect(errors).toEqual([]);
       expect(retiredScenery).toEqual([]);

@@ -1,6 +1,4 @@
-import { syncAtlasCloudscape } from "./atmosphereClock";
 import styles from "./book-handoff.module.css";
-import skyStyles from "./cloudscape.module.css";
 
 export type BookHandoff = {
   covered: Promise<void>;
@@ -11,7 +9,7 @@ export type BookHandoff = {
 
 const HANDOFF_KEY = Symbol.for("agentify.atlas.book-handoff");
 type HandoffWindow = Window & { [HANDOFF_KEY]?: BookHandoff };
-const COVER_MS = 300;
+const COVER_MS = 200;
 let preloaded = false;
 let atlasModule: Promise<typeof import("./scene/createAtlas")> | undefined;
 
@@ -54,14 +52,7 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void, onTimeo
 
   const layer = document.createElement("div");
   layer.className = styles.portal;
-  layer.dataset.atlasArrival = "clouds";
-  const cloudscape = document.createElement("div");
-  cloudscape.className = skyStyles.cloudscape;
-  cloudscape.dataset.atlasCloudscape = "arrival";
-  if (economicalConnection()) cloudscape.dataset.economy = "";
-  cloudscape.setAttribute("aria-hidden", "true");
-  syncAtlasCloudscape(cloudscape);
-  layer.append(cloudscape);
+  layer.dataset.atlasArrival = "entering";
   const skip = document.createElement("button");
   skip.type = "button";
   skip.className = styles.skip;
@@ -73,6 +64,10 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void, onTimeo
   let skipAction = onSkip;
   let revealAnimation: Animation | undefined;
   let frame = 0;
+  // Push toward the form, then let the live camera carry the movement.
+  const push = stage.animate([{ transform: "none" }, { transform: "translateY(-4px) scale(1.025)" }], {
+    duration: COVER_MS, easing: "cubic-bezier(.28,.03,.64,1)", fill: "both",
+  });
   const cover = layer.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: COVER_MS, easing: "cubic-bezier(.34,.04,.24,1)", fill: "both",
   });
@@ -98,9 +93,9 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void, onTimeo
     motion.removeEventListener("change", checkPreferences);
     document.removeEventListener("visibilitychange", checkPreferences);
     layer.remove();
+    push.cancel();
     cover.cancel();
     revealAnimation?.cancel();
-    stage.removeAttribute("data-book-exit");
     stage.inert = false;
     if (host[HANDOFF_KEY] === handoff) delete host[HANDOFF_KEY];
     resolveCovered();
@@ -125,7 +120,7 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void, onTimeo
     reveal() {
       if (!layer.isConnected || revealAnimation || frame) return;
       window.clearTimeout(timeout);
-      // Keep the shared cloud view in place through the Atlas's first visible paint.
+      // Wait for the real scene to paint. No second sky or book is needed.
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (!layer.isConnected) return;
@@ -135,7 +130,7 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void, onTimeo
         }
         skip.hidden = true;
         revealAnimation = layer.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: 420, easing: "cubic-bezier(.24,.56,.32,1)", fill: "both",
+          duration: 220, easing: "cubic-bezier(.24,.56,.32,1)", fill: "both",
         });
         void revealAnimation.finished.then(cancel, cancel);
       });
@@ -146,7 +141,6 @@ export function beginBookHandoff(stage: HTMLElement, onSkip: () => void, onTimeo
   skip.addEventListener("click", continueWithoutIntro);
   const hadFocus = stage.contains(document.activeElement);
   document.body.append(layer);
-  stage.dataset.bookExit = "";
   stage.inert = true;
   if (hadFocus) skip.focus({ preventScroll: true });
   void cover.finished.then(resolveCovered, resolveCovered);

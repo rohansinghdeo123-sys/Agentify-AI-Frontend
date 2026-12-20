@@ -37,13 +37,6 @@
   --cloud-glow: #87cfc62e;
 }
 
-.cloudscape[data-economy]::before,
-.cloudscape[data-economy]::after { content: none; animation: none; }
-
-:global([data-atlas="ready"]:has(canvas[data-atlas-sky="live"])) .cloudscape[data-atlas-cloudscape="world"]::before {
-  animation: none;
-}
-
 @keyframes cloudscape-drift {
   from { transform: translate3d(-.5%, .25%, 0) scale(1); }
   to { transform: translate3d(1.35%, -1.2%, 0) scale(1.05); }

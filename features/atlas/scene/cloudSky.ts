@@ -20,13 +20,13 @@ const skyFragment = `
   varying vec2 skyUV;
   varying vec3 skyRay;
   uniform sampler2D skyPhoto;
+  uniform bool hasPanorama;
   uniform vec3 coverOffset;
   uniform vec2 viewportCrop;
   uniform float aspect;
   uniform vec2 cameraShift;
   uniform vec4 cloudGust;
   uniform vec3 light;
-  uniform float emergence;
   uniform float daylight;
   ${cloudFlowGLSL}
   ${cloudPanoramaGLSL}
@@ -61,8 +61,11 @@ const skyFragment = `
     vec2 bankUV = vec2(uv.x, uv.y + .105 - .084 * sides);
     bankUV.x += tall * (ray.x - .5) * .46;
     bankUV.y = mix(bankUV.y, .55 + (ray.y - .5) * .95, tall);
-    vec3 bank = rollingFront(skyPhoto, bankUV, ray.y);
-    float tone = dot(sRGBTransferOETF(vec4(bank, 1.)).rgb, vec3(.23,.67,.10));
+    float tone = .31 + noise.r * .35 + cirrus.g * .29;
+    if (hasPanorama) {
+      vec3 bank = rollingFront(skyPhoto, bankUV, ray.y);
+      tone = dot(sRGBTransferOETF(vec4(bank, 1.)).rgb, vec3(.23,.67,.10));
+    }
     float edge = ray.y - rim - .20 * (tone - .6);
     float vapor = 1. - smoothstep(-.073, .041, edge);
     vec3 white = mix(vec3(.245,.41,.54), vec3(1.,.985,.918), smoothstep(.05,.99,tone));
@@ -85,27 +88,32 @@ const skyFragment = `
     vec2 cursor = (skyUV - cloudGust.xy) * vec2(1., .78);
     float influence = cloudGust.z * (1. - smoothstep(.01, .14, dot(cursor, cursor)));
     vec2 curl = vec2(-cursor.y, cursor.x) * influence;
-    photoUV += emergence * viewportCrop * (cameraShift + (field.rg - .5) * .012 + curl * .056);
+    photoUV += viewportCrop * (cameraShift + (field.rg - .5) * .012 + curl * .056);
     // Mirrored overscan keeps the textured horizon continuous during orbits.
     photoUV = 1. - abs(1. - mod(photoUV, 2.));
-    vec3 photo = texture2D(skyPhoto, photoUV).rgb;
-    vec3 inputColor = sRGBTransferOETF(vec4(photo, 1.)).rgb;
-    float dayGrade = gradientPosition(p, vec2(.375, -.927));
-    vec4 day = mix(vec4(1., .949, .851, .102), vec4(.788, .878, .863, .074), min(dayGrade / .47, 1.));
-    day = mix(day, vec4(.133, .29, .34, .216), max((dayGrade - .47) / .53, 0.));
-    float nightGrade = gradientPosition(p, vec2(.156, -.988));
-    vec4 night = mix(vec4(.024, .094, .145, .741), vec4(.047, .161, .231, .471), min(nightGrade / .31, 1.));
-    night = mix(night, vec4(.086, .251, .278, .302), clamp((nightGrade - .31) / .20, 0., 1.));
-    night = mix(night, vec4(.039, .204, .235, .396), clamp((nightGrade - .51) / .21, 0., 1.));
-    night = mix(night, vec4(.020, .114, .172, .749), max((nightGrade - .72) / .28, 0.));
-    vec3 color = wash(inputColor, mix(night, day, daylight));
+    // The volume is live even while the panorama is decoding or unavailable.
+    vec3 inputColor = vec3(.46,.58,.68) + .28 * field.g;
+    if (hasPanorama) inputColor = sRGBTransferOETF(texture2D(skyPhoto, photoUV)).rgb;
+    vec4 grade;
+    if (daylight > .5) {
+      float d = gradientPosition(p, vec2(.375, -.927));
+      grade = mix(vec4(1., .949, .851, .102), vec4(.788, .878, .863, .074), min(d / .47, 1.));
+      grade = mix(grade, vec4(.133, .29, .34, .216), max((d - .47) / .53, 0.));
+    } else {
+      float n = gradientPosition(p, vec2(.156, -.988));
+      grade = mix(vec4(.024, .094, .145, .741), vec4(.047, .161, .231, .471), min(n / .31, 1.));
+      grade = mix(grade, vec4(.086, .251, .278, .302), clamp((n - .31) / .20, 0., 1.));
+      grade = mix(grade, vec4(.039, .204, .235, .396), clamp((n - .51) / .21, 0., 1.));
+      grade = mix(grade, vec4(.020, .114, .172, .749), max((n - .72) / .28, 0.));
+    }
+    vec3 color = wash(inputColor, grade);
     vec2 pool = (skyUV - vec2(.34, 1.04)) * vec2(1.45, .9);
     float rim = (1. - smoothstep(.02, .65, dot(pool, pool))) * (.09 + daylight * .03);
     float shaft = 1. - smoothstep(.015, .24, abs(dot(skyUV - vec2(.39, .58), vec2(.82, -.55))));
     float scatter = (.55 + field.b * .45) * (.60 + light.x * .40);
     color = wash(color, vec4(mix(vec3(.70,.88,.88), vec3(1.,.97,.87), daylight), rim + shaft * .045 * scatter));
-    color += emergence * (field.b - .5) * .033;
-    color = mix(color, cloudHorizon(skyUV, photoUV, field, color), smoothstep(.03, .94, emergence));
+    color += (field.b - .5) * .033;
+    color = cloudHorizon(skyUV, photoUV, field, color);
     gl_FragColor = sRGBTransferEOTF(vec4(color, 1.));
     gl_FragColor.rgb = inCloud(gl_FragColor.rgb, 120.);
     #include <colorspace_fragment>
@@ -118,6 +126,7 @@ export function createCloudSky(photo: T.Texture, field: ReturnType<typeof create
     ...field.uniforms,
     ...volume,
     skyPhoto: { value: photo },
+    hasPanorama: { value: false },
     inverseProjection: { value: new T.Matrix4() },
     cameraToWorld: { value: new T.Matrix4() },
     coverOffset: { value: new T.Vector3() },
@@ -125,7 +134,6 @@ export function createCloudSky(photo: T.Texture, field: ReturnType<typeof create
     aspect: { value: 1 },
     cameraShift: { value: new T.Vector2() },
     light: { value: new T.Vector3(1, 0, 0) },
-    emergence: { value: 0 },
     daylight: { value: 0 },
   };
   const material = new T.ShaderMaterial({
@@ -138,19 +146,19 @@ export function createCloudSky(photo: T.Texture, field: ReturnType<typeof create
   // Draw at the far depth after opaque geometry so hidden pixels can be rejected.
   mesh.renderOrder = 100;
   mesh.frustumCulled = false;
-  mesh.visible = false;
   const direction = new T.Vector3();
   const reference = new T.Vector3();
   return {
     mesh,
     daylight: uniforms.daylight,
-    update(camera: T.PerspectiveCamera, eye: T.Vector3, target: T.Vector3, time: number, emergence: number, reduced: boolean) {
+    update(camera: T.PerspectiveCamera, eye: T.Vector3, target: T.Vector3, time: number, reduced: boolean) {
       const drift = reduced ? { x: 0, y: 0, scale: 1 } : atlasCloudscapeDrift(time);
-      uniforms.coverOffset.value.set(drift.x, -drift.y, 1.04 * drift.scale + .09 * Math.sin(emergence * Math.PI));
+      uniforms.coverOffset.value.set(drift.x, -drift.y, 1.04 * drift.scale);
       uniforms.inverseProjection.value = camera.projectionMatrixInverse;
       uniforms.cameraToWorld.value = camera.matrixWorld;
       const image = photo.image as HTMLImageElement | null;
-      const ratio = image ? image.naturalWidth / image.naturalHeight : 1672 / 941;
+      uniforms.hasPanorama.value = !!image?.naturalHeight;
+      const ratio = image?.naturalHeight ? image.naturalWidth / image.naturalHeight : 1672 / 941;
       uniforms.viewportCrop.value.set(Math.min(1, camera.aspect / ratio), Math.min(1, ratio / camera.aspect));
       uniforms.aspect.value = camera.aspect;
       camera.getWorldDirection(direction);
@@ -159,7 +167,6 @@ export function createCloudSky(photo: T.Texture, field: ReturnType<typeof create
         (direction.x - reference.x) * .36 + (camera.position.x - eye.x) * .004,
         (direction.y - reference.y) * .52 + (camera.position.y - eye.y) * .005,
       );
-      uniforms.emergence.value = emergence;
       uniforms.light.value.x = .86 + .14 * Math.cos(time * .17);
     },
   };

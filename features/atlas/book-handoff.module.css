@@ -3,8 +3,26 @@
   inset: 0;
   z-index: 55;
   overflow: hidden;
-  isolation: isolate;
-  pointer-events: none;
+  background-color: var(--ds-bg-app);
+}
+
+.portal[data-atlas-arrival="clearing"] { pointer-events: none; }
+
+/* Only longer route changes need a progress cue. */
+.portal[data-atlas-arrival="entering"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 50%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--ds-accent-teal), var(--ds-accent-gold-strong), transparent);
+  animation: arrive 1.25s ease-in-out 360ms infinite both;
+}
+
+@keyframes arrive {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(200%); }
 }
 
 .skip {

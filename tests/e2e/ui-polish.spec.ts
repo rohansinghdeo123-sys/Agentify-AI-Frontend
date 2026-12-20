@@ -35,19 +35,16 @@ test("the day and night toggle slides, persists, and supports reduced motion", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
 
-test("the closed upright book sits beside the Login card in a tall desktop-mode viewport", async ({ page }, testInfo) => {
+test("the Login card stays centered in a tall desktop-mode viewport", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 980, height: 1900 });
   await page.goto("/login");
   const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
-  const book = page.locator("[data-login-atlas-book]");
-  const bookBox = (await book.boundingBox())!;
-  const form = (await page.locator('[data-auth-mode="signin"]').boundingBox())!;
+  await expect(page.locator("[data-login-atlas-book]")).toHaveCount(0);
+  const form = (await page.locator('[data-auth-mode="signin"]:visible').boundingBox())!;
   expect(title.y).toBeLessThan(190);
-  expect(bookBox.height).toBeGreaterThan(bookBox.width);
-  expect(bookBox.width).toBeGreaterThan(270);
-  expect(bookBox.x - form.x - form.width).toBeGreaterThan(20);
-  expect(bookBox.y + bookBox.height / 2).toBeCloseTo(form.y + form.height / 2, 0);
-  expect(bookBox.x + bookBox.width).toBeLessThan(980);
+  expect(form.y).toBeGreaterThan(title.y + title.height);
+  expect(form.width).toBeGreaterThan(580);
+  expect(form.x + form.width / 2).toBeCloseTo(await page.evaluate(() => document.documentElement.clientWidth / 2), 0);
   await page.screenshot({ path: testInfo.outputPath("login-desktop-mode.png"), animations: "disabled" });
 });
 

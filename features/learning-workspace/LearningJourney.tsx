@@ -14,7 +14,7 @@ import { recommendLearningWorkspace, type LearningRecommendation } from "./recom
 import type { LearningModeId } from "./types";
 import styles from "./journey-landing.module.css";
 
-// Label anchors in the transparent 1000 by 880 Atlas render, used without WebGL.
+// Label anchors in the transparent 25:22 Atlas render, used without WebGL.
 const WAYPOINTS = {
   planning: { x: 68.3, y: 69.6, action: "Open Planning" },
   study: { x: 49.9, y: 54.7, action: "Open Study Lab" },
@@ -224,7 +224,7 @@ export default function LearningJourney({
   }, [introKey, returnKey]);
 
   useEffect(() => {
-    if (skyLayer.current && atlasPhase !== "ready") syncAtlasCloudscape(skyLayer.current);
+    if (skyLayer.current && atlasPhase === "fallback") syncAtlasCloudscape(skyLayer.current);
     if (atlasPhase !== "loading") getBookHandoff()?.reveal();
   }, [atlasPhase]);
 
@@ -246,7 +246,7 @@ export default function LearningJourney({
           else closePreview();
         }
       }}>
-      <div ref={skyLayer} className={skyStyles.cloudscape} data-atlas-cloudscape="world" aria-hidden="true" />
+      {atlasPhase === "fallback" && <div ref={skyLayer} className={skyStyles.cloudscape} data-atlas-cloudscape="world" aria-hidden="true" />}
       <h1 id="learning-journey-title" className={styles.title} tabIndex={-1}>Your Learning <em>Journey</em></h1>
       <div ref={surface} className={styles.surface} aria-hidden="true" />
       <div ref={themeShade} className={styles.themeShade} data-atlas-theme-wash aria-hidden="true" />

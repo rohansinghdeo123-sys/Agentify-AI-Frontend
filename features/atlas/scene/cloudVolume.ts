@@ -71,8 +71,6 @@ const fragmentShader = /* glsl */ `
   uniform vec3 eye;
   uniform vec2 worldLift;
   uniform vec4 islands[ISLAND_COUNT];
-  uniform float fade;
-  uniform float passage;
   uniform int samples;
   varying vec3 ray;
 
@@ -80,54 +78,7 @@ const fragmentShader = /* glsl */ `
     return texture(vapor, uv).r;
   }
 
-  // A wind-driven bank across the approach to the book. Integrate along
-  // the moving camera ray, so near wisps sweep past before the far towers.
-  vec4 crossing() {
-    float forward = max(.18, -ray.z);
-    float distanceToBank = eye.z - (34.8 - 7.1 * (worldLift.x - 1.));
-    float first = max(.3, (distanceToBank - 7.) / forward);
-    float last = (distanceToBank + 20.) / forward;
-    if (first >= last) return vec4(0.);
-    float stepSize = (last - first) / float(samples);
-    float weight = 0., light = 0., depth = 0.;
-    vec3 drift = vec3(cloudAdvection.x, .075 * cloudAdvection.y, cloudAdvection.y);
-    for (int i = 0; i < samples; i++) {
-      float t = first + (float(i) + .5) * stepSize;
-      vec3 p = eye + t * ray;
-      float z = distanceToBank + t * ray.z;
-      float sides = smoothstep(1.2, 7., abs(p.x - 1.75 + z * .11));
-      // An off-centre first arch closes over the flight path. Beyond it a
-      // lower shelf splits around the channel, exposing the water below.
-      float arch = 1. - smoothstep(1.2, 7., abs(z - .27 * p.x));
-      float bank = 1. - smoothstep(3., 10., abs(z + 10.));
-      float crest = 1.6 + 7.5 * arch + (1.4 + 6.3 * sides) * bank;
-      float rim = min(crest - p.y, p.y + 1.65);
-      if (rim < -1.6 || arch + bank < .01) continue;
-      vec3 uv = p * vec3(.023,.028,.023) + drift * .93;
-      float fold = billow(uv.zxy * 3.11 + drift.zxy * .29);
-      float wisps = billow(uv.yzx * 12.8 + fold * .089);
-      vec3 q = uv + (fold - .5) * .042 + (wisps - .5) * .023;
-      float body = billow(q);
-      float density = body * .52 + fold * .28 + wisps * .2;
-      float envelope = max(arch, bank * (.60 + .40 * sides));
-      float d = smoothstep(.435, .68, density + clamp(rim * .127, -.32, .30)
-                            - .46 * (1. - envelope)) * envelope;
-      if (d < .003) continue;
-      vec3 sun = vec3(-.012,.022,-.013);
-      float shade = .68 * billow(q + sun) + .32 * billow(q + sun * 2.4);
-      float lighting = .62 + .19 * smoothstep(.0, 10., p.y) + (body - shade) * .45
-                       + .169 * (wisps - .5) - .145 * smoothstep(0., 4., rim);
-      float inside = 1. - smoothstep(.3, 5.8, t);
-      float absorb = (1. - weight) * (1. - exp(-.94 * d * stepSize));
-      light += mix(clamp(lighting, .12, 1.), .58 + .09 * ray.y, inside) * absorb;
-      depth += t * absorb;
-      weight += absorb;
-      if (weight > .993) break;
-    }
-    return vec4(light / max(.001, weight), depth / max(.001, weight) / 96., .062, weight * passage);
-  }
-
-  // Penumbrae follow the actual shelf positions, including the taller mobile
+  // Penumbrae follow the actual platform positions, including the taller mobile
   // layout. Evaluate at the column's optical centre, once per ray.
   float shelter(vec3 p) {
     float shade = 0.;
@@ -142,21 +93,16 @@ const fragmentShader = /* glsl */ `
   }
 
   void main() {
-    // Reuse the same volume pass and depth representation for the fly-through.
-    // Most of the flight only sees the near bank, never two full marches.
-    vec4 front = vec4(0.);
-    if (passage > .001) front = crossing();
-    gl_FragColor = front;
-    if (front.a > .99) return;
+    gl_FragColor = vec4(0.);
     // March only the inclined band below the causeway, in Atlas coordinates.
     // One unit of t is one unit of view depth, also when the camera orbits.
-    // The islands rise through the air. Only their shadows follow the lift.
+    // Keep the sky in place as the four destinations rise into view.
     vec3 origin = vec3(eye.x, eye.y / worldLift.x, eye.z);
     vec3 direction = vec3(ray.x, ray.y / worldLift.x, ray.z);
     vec3 slope = vec3(0.,1.,.52);
     float descent = -dot(direction, slope);
     float level = dot(origin, slope) - 2.80;
-    if (descent <= .001 || fade <= .001) {
+    if (descent <= .001) {
       return;
     }
     // Clip the interval against the actual bank footprint at grazing angles.
@@ -225,20 +171,21 @@ const fragmentShader = /* glsl */ `
     float spread = sqrt(max(0., square * norm - mean * mean));
     float light = luminosity * norm;
     if (weight > .005) light *= 1. - .48 * shelter(origin + direction * (first + mean));
-    float behind = weight * fade * (1. - front.a);
-    vec3 back = vec3(light, (first + mean) / 96., spread / 12.);
-    float opacity = behind + front.a;
-    gl_FragColor = vec4((front.rgb * front.a + back * behind) / max(.0001, opacity), opacity);
+    gl_FragColor = vec4(light, (first + mean) / 96., spread / 12., weight);
   }
 `;
 
 // Sample at the fragment's real depth, including when rendering the focus pass.
 export const cloudScatterGLSL = /* glsl */ `
   uniform sampler2D atlasVapor;
+  uniform sampler2D atlasNextVapor;
+  uniform float atlasBlend;
   uniform vec2 atlasPixel;
   uniform float atlasDay;
   vec3 inCloud(vec3 surface, float depth) {
-    vec4 column = texture2D(atlasVapor, gl_FragCoord.xy * atlasPixel);
+    vec2 uv = gl_FragCoord.xy * atlasPixel;
+    vec4 column = texture2D(atlasVapor, uv);
+    if (atlasBlend > 0.) column = mix(column, texture2D(atlasNextVapor, uv), atlasBlend);
     if (column.a < .002) return surface;
     float mid = column.g * 96.;
     float span = 1.05 + column.b * 26.;
@@ -256,8 +203,25 @@ export function createCloudVolume(
 ) {
   const target = new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
   target.texture.name = "Atlas cloud radiance and depth";
+  // With a fixed camera, only the slow wind changes. Integrate one band of
+  // the upcoming *full* density field per frame. Sample only complete fields
+  // so no stripes, holes or partially updated depth reach the scene.
+  const buffers = software ? [target] : [target, target.clone(), target.clone()];
+  const bands = 3;
+  let current = 0, next = 0, pending = 1, band = 0;
+  const pose = new T.Matrix4();
+  const lens = new T.Matrix4();
+  const wind = new T.Vector2();
+  let previousTime = -1, frameDuration = 1 / 60;
+  function reset() {
+    current = next = band = 0;
+    pending = 1;
+    previousTime = -1;
+  }
   const uniforms = {
     atlasVapor: { value: target.texture },
+    atlasNextVapor: { value: target.texture },
+    atlasBlend: { value: 0 },
     atlasPixel: { value: new T.Vector2() },
     atlasDay: daylight,
   };
@@ -265,16 +229,14 @@ export function createCloudVolume(
   const fullSamples = software ? 10 : compact ? 16 : 24;
   const inputs = {
     vapor: { value: vapor },
-    cloudAdvection: field.uniforms.cloudAdvection,
+    cloudAdvection: { value: field.uniforms.cloudAdvection.value },
     cloudGust: field.uniforms.cloudGust,
     bufferSize: { value: new T.Vector2() },
     cameraToWorld: { value: new T.Matrix4() },
     inverseProjection: { value: new T.Matrix4() },
     eye: { value: new T.Vector3() },
     worldLift: { value: new T.Vector2(1, 0) },
-    islands: { value: DESTINATIONS.map(({ shelf, size }) => new T.Vector4(...shelf, size[0])) },
-    fade: { value: 1 },
-    passage: { value: 0 },
+    islands: { value: DESTINATIONS.map(({ site, radii }) => new T.Vector4(...site, radii[0])) },
     samples: { value: fullSamples },
   };
   const material = new T.ShaderMaterial({
@@ -286,32 +248,67 @@ export function createCloudVolume(
   const pass = new FullScreenQuad(material);
   return {
     uniforms,
+    reset,
     resize(width: number, height: number) {
       const [w, h] = cloudBufferSize(width, height, compact, software);
-      target.setSize(w, h);
+      reset();
+      for (const buffer of buffers) buffer.setSize(w, h);
       inputs.bufferSize.value.set(w, h);
     },
-    render(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, world: T.Group, reveal: number,
-      passage = 0, viewport?: T.Vector2, moving = false) {
+    render(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, world: T.Group,
+      viewport?: T.Vector2, moving = false, time = -1) {
       const { width, height } = viewport ?? renderer.domElement;
       uniforms.atlasPixel.value.set(1 / width, 1 / height);
       inputs.cameraToWorld.value = camera.matrixWorld;
       inputs.inverseProjection.value = camera.projectionMatrixInverse;
       inputs.eye.value = camera.position;
       inputs.worldLift.value.set(world.scale.y, world.position.y);
-      inputs.fade.value = T.MathUtils.smoothstep(reveal, .19, .86);
-      inputs.passage.value = passage;
       inputs.samples.value = moving && !software ? (compact ? 13 : 17) : fullSamples;
+      const dt = time - previousTime;
+      const fixed = !software && time > 0 && world.position.y === 0 && field.uniforms.cloudGust.value.z < .001;
+      const reuse = fixed && previousTime >= 0 && dt > 0 && dt < .064 &&
+        pose.equals(camera.matrixWorld) && lens.equals(camera.projectionMatrixInverse);
+      const buffer = reuse ? buffers[pending] : target;
+      const advection = field.uniforms.cloudAdvection.value;
+      if (reuse) {
+        frameDuration += (dt - frameDuration) * .2;
+        if (band === 0) {
+          // Predict the centre of the next interpolation interval using the
+          // same constant wind as the sky. Freeze it until all strips finish.
+          wind.copy(advection).multiplyScalar(1 + (bands * 2 - 1) * frameDuration / time);
+        }
+        inputs.cloudAdvection.value = wind;
+        const x = Math.floor(band * buffer.width / bands);
+        const end = Math.floor((band + 1) * buffer.width / bands);
+        buffer.scissor.set(x, 0, end - x, buffer.height);
+        buffer.scissorTest = true;
+      } else {
+        reset();
+        pose.copy(camera.matrixWorld);
+        lens.copy(camera.projectionMatrixInverse);
+        buffer.scissorTest = false;
+        inputs.cloudAdvection.value = advection;
+      }
+      previousTime = fixed ? time : -1;
       const previous = renderer.getRenderTarget();
-      renderer.setRenderTarget(target);
+      renderer.setRenderTarget(buffer);
       try {
         pass.render(renderer);
       } finally {
         renderer.setRenderTarget(previous);
       }
+      if (reuse && ++band === bands) {
+        current = next;
+        next = pending;
+        pending = (next + 1) % buffers.length;
+        band = 0;
+      }
+      uniforms.atlasVapor.value = buffers[current].texture;
+      uniforms.atlasNextVapor.value = buffers[next].texture;
+      uniforms.atlasBlend.value = current === next ? 0 : band / bands;
     },
     dispose() {
-      target.dispose();
+      for (const buffer of buffers) buffer.dispose();
       vapor.dispose();
       material.dispose();
       pass.dispose();

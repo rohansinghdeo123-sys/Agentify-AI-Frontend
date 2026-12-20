@@ -8,14 +8,14 @@ import { DESTINATIONS, ROUTE, VIEW, overviewCamera, type Destination, type Point
 import { palette } from "./primitives";
 import { book, CLOSED_BOOK_CENTER } from "./book";
 import { pathway } from "./path";
-import { terrain } from "./terrain";
+import { platforms } from "./platforms";
 import { atmosphere } from "./atmosphere";
 import { createSkyGuide } from "./skyGuide";
 import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { atlasReflectionTexture } from "./reflections";
 import { atlasAtmosphereTime } from "../atmosphereClock";
-import { ATLAS_APPROACH_MS, ATLAS_BOOK_ENTRANCE_MS, ATLAS_FLIGHT_MS, ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasBookEntrance, atlasCloudFlight, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
+import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasBookEntrance, atlasCloudFlight, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
 
@@ -42,9 +42,13 @@ type JourneyOptions = {
 
 function makeFocusPass(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
   const depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType);
-  const target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthTexture });
+  const target = new T.WebGLRenderTarget(1, 1, { depthTexture });
+  const depth = new T.MeshDepthMaterial({ colorWrite: false, side: T.DoubleSide });
+  const pose = new T.Matrix4();
+  const lens = new T.Matrix4();
+  const hidden: T.Object3D[] = [];
+  let color: T.FramebufferTexture | undefined;
   const uniforms = T.UniformsUtils.clone(BokehShader.uniforms);
-  uniforms.tColor.value = target.texture;
   uniforms.tDepth.value = depthTexture;
   uniforms.aperture.value = .0014;
   uniforms.maxblur.value = .008;
@@ -54,36 +58,83 @@ function makeFocusPass(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.Pers
     defines: { ...BokehShader.defines, DEPTH_PACKING: 0 },
     uniforms,
     vertexShader: BokehShader.vertexShader,
-    fragmentShader: BokehShader.fragmentShader.replace("gl_FragColor.a = 1.0;", `
-      // The render target stores premultiplied color. Correct the color in
-      // straight alpha, then premultiply again for the browser compositor.
-      gl_FragColor.rgb /= max(gl_FragColor.a, .0001);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-      #include <premultiplied_alpha_fragment>
-    `),
+    // The MSAA canvas has already been tone mapped and premultiplied.
+    fragmentShader: BokehShader.fragmentShader
+      .replace("gl_FragColor.a = 1.0;", "")
+      .replace("vec4 col = vec4( 0.0 );", `
+        if (abs(dofblur.x) < .00018) {
+          gl_FragColor = texture2D(tColor, vUv);
+          return;
+        }
+        vec4 col = vec4( 0.0 );
+      `),
     blending: T.NoBlending,
     premultipliedAlpha: true,
     depthTest: false,
     depthWrite: false,
   });
   const quad = new FullScreenQuad(material);
+  if (renderer.extensions.has("KHR_parallel_shader_compile")) {
+    // Start linking at selection time, while the camera is still travelling.
+    // Compile only the two new programs. No extra full-size buffers or draws.
+    const geometry = new T.PlaneGeometry(1, 1);
+    const probe = new T.Mesh<T.PlaneGeometry, T.Material>(geometry, material);
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.compile(probe, camera, scene);
+      probe.material = depth;
+      renderer.setRenderTarget(target);
+      renderer.compile(probe, camera, scene);
+    } finally {
+      renderer.setRenderTarget(previous);
+      geometry.dispose();
+    }
+  }
   return {
     render(distance: number) {
       const { width, height } = renderer.domElement;
-      target.setSize(width, height);
+      // The preview holds its camera fixed. Reuse its depth mask until the
+      // lens/pose changes and keep all animated colour on the main pipeline.
+      const resized = !color || width !== target.width || height !== target.height;
+      if (resized) {
+        target.setSize(width, height);
+        color?.dispose();
+        color = new T.FramebufferTexture(width, height);
+        color.minFilter = color.magFilter = T.LinearFilter;
+        uniforms.tColor.value = color;
+      }
       uniforms.aspect.value = width / height;
       uniforms.focus.value = distance;
-      // Capture scene color and depth together, then apply bokeh and color output in one pass.
-      renderer.setRenderTarget(target);
-      try {
-        renderer.render(scene, camera);
-      } finally {
-        renderer.setRenderTarget(null);
+      if (resized || !pose.equals(camera.matrixWorld) || !lens.equals(camera.projectionMatrix)) {
+        pose.copy(camera.matrixWorld);
+        lens.copy(camera.projectionMatrix);
+        const original = scene.overrideMaterial;
+        const shadow = renderer.shadowMap.needsUpdate;
+        try {
+          renderer.shadowMap.needsUpdate = false;
+          scene.traverseVisible(part => {
+            if ((part instanceof T.Mesh || part instanceof T.Sprite || part instanceof T.Points)
+              && !part.material.depthWrite) hidden.push(part);
+          });
+          for (const part of hidden) part.visible = false;
+          scene.overrideMaterial = depth;
+          renderer.setRenderTarget(target);
+          renderer.render(scene, camera);
+        } finally {
+          renderer.setRenderTarget(null);
+          renderer.shadowMap.needsUpdate = shadow;
+          scene.overrideMaterial = original;
+          for (const part of hidden) part.visible = true;
+          hidden.length = 0;
+        }
       }
+      renderer.render(scene, camera);
+      renderer.copyFramebufferToTexture(color!);
       quad.render(renderer);
     },
     dispose() {
+      color?.dispose();
+      depth.dispose();
       quad.dispose();
       material.dispose();
       target.dispose();
@@ -226,8 +277,7 @@ export function createAtlas(
   // Removing point lights changes the shader program for every lit material.
   // Keep the same light count through the reveal, even when the islands are hidden.
   scene.add(world, entranceLights);
-  const islands = terrain(world, p, compact, air.daylight, air.windDirection, air.volume.uniforms);
-  for (const { point, width } of islands.waterfallBases) air.mist(world, point, width);
+  const foundations = platforms(world, p);
   const spine = book(scene, p, !compact);
   const bookRest = spine.group.position.clone();
   const bookCenter = new T.Vector3();
@@ -244,7 +294,7 @@ export function createAtlas(
     new T.MeshBasicMaterial({ color: 0xffda86, transparent: true, opacity: 0, depthWrite: false }),
   );
   reward.visible = false;
-  for (const asset of [islands.group, ...spine.batches, road.group, ...havens.map(({ group }) => group), north]) {
+  for (const asset of [foundations, ...spine.batches, road.group, ...havens.map(({ group }) => group), north]) {
     batchStaticPieces(asset);
     asset.traverse((object) => {
       if (object instanceof T.Mesh && object.material instanceof T.MeshStandardMaterial) {
@@ -297,7 +347,6 @@ export function createAtlas(
   let paused = false;
   let restoring = false;
   let ambienceUntil = 0;
-  let ambientTimer = 0;
   let lastFrame = 0;
   let atmosphereTime = 0;
   let masteredAt: number | null = null;
@@ -333,16 +382,13 @@ export function createAtlas(
   let queued = 0;
   let disposed = false;
   const textures = dressAtlas(renderer,
-    { rock: islands.rock, stone: p.stone, paving: road.paving, cover: spine.cover },
+    { stone: p.stone, paving: road.paving, cover: spine.cover },
     { compact, software }, invalidate);
   scene.traverse((part) => {
     if (part instanceof T.Mesh && part.material instanceof T.MeshStandardMaterial) {
       air.applyWeather(part.material);
     }
   });
-  let cloudEmergence = 1;
-  let passage = 0;
-  let horizon = 0;
 
   function aim(eye: T.Vector3, look: T.Vector3) {
     camera.position.copy(eye);
@@ -353,15 +399,12 @@ export function createAtlas(
 
   function revealEnvironment(reveal: ReturnType<typeof atlasBookEntrance>) {
     const rise = reveal.islands;
-    // The low banks follow the book, the high banks part as its pages open.
-    cloudEmergence = .46 * reveal.lift + .35 * reveal.cover + .19 * reveal.islands;
-    air.setWorldReveal(reveal.cover, horizon);
+    air.setWorldReveal(reveal.cover);
     world.visible = rise > 0;
     world.scale.set(1, profileRise, 1);
     world.position.y = -3.2 * (1 - rise);
     entranceLights.scale.copy(world.scale);
     entranceLights.position.copy(world.position);
-    islands.setReveal(rise);
     // Keep the foot of the causeway at the book as its far end rises with the islands.
     const roadLift = -world.position.y / profileRise;
     road.group.position.y = roadLift;
@@ -382,12 +425,8 @@ export function createAtlas(
 
   function applyBookEntrance(elapsed: number) {
     const cue = atlasBookEntrance(elapsed);
-    const approachTime = elapsed + ATLAS_APPROACH_MS;
-    const flight = atlasCloudFlight(approachTime);
-    passage = flight.passage;
-    horizon = flight.horizon;
-    markCinematicPhase(elapsed < 0 ? "clouds" : cue.phase);
-    spine.group.visible = elapsed >= 0;
+    const flight = atlasCloudFlight(elapsed);
+    markCinematicPhase(cue.phase);
     spine.unfold(cue.cover, cue.page);
     spine.group.quaternion.copy(uprightBook).slerp(restingBook, cue.tilt);
     // Keep the center of the bound volume on the flight curve as it tilts.
@@ -406,11 +445,11 @@ export function createAtlas(
       introSweep = NaN;
       const { distance, steer, roll } = flight;
       camera.position.copy(introEye);
-      camera.position.x += 3.4 * distance - 2.65 * steer;
-      camera.position.y -= 1.2 * distance + 1.45 * steer;
-      camera.position.z += 29 * distance;
+      camera.position.x += 1.85 * distance - 1.25 * steer;
+      camera.position.y -= .7 * distance + .65 * steer;
+      camera.position.z += 5.4 * distance;
       target.copy(introTarget);
-      target.y += 1.1 * distance + .9 * steer;
+      target.y += .45 * steer - .75 * distance;
       camera.lookAt(target);
       camera.rotateZ(-roll);
     } else {
@@ -419,8 +458,6 @@ export function createAtlas(
   }
 
   function settleBookEntrance() {
-    passage = horizon = 0;
-    spine.group.visible = true;
     spine.group.position.copy(bookRest);
     spine.group.quaternion.identity();
     spine.unfold(1, 1);
@@ -494,13 +531,11 @@ export function createAtlas(
     const frameSeconds = Math.min(.072, (now - (lastFrame || now)) / 1000);
     if (!reduced) atmosphereTime = atlasAtmosphereTime(now);
     lastFrame = now;
-    islands.waterTime.value = atmosphereTime;
-    islands.wind.value = atmosphereTime;
     air.moveLandscape(atmosphereTime);
     road.lightTime.value = atmosphereTime;
     camera.updateMatrixWorld();
     air.moveClouds(atmosphereTime, frameSeconds, reduced);
-    air.sky.update(camera, homeEye, homeTarget, atmosphereTime, Math.max(horizon, cloudEmergence), reduced);
+    air.sky.update(camera, homeEye, homeTarget, atmosphereTime, reduced);
     north.rotation.y = compassAngle + Math.sin(atmosphereTime * .78) * .16;
     if (masteredAt !== null) {
       const pulse = reduced ? 1 : Math.min(1, (now - masteredAt) / 790);
@@ -545,17 +580,14 @@ export function createAtlas(
       return;
     }
     if (markerFrames || (introElapsed === null && labelsDirty)) projectLabels(markerFrames);
-    if (introElapsed !== null || flight || orbiting || now < ambienceUntil) {
-      invalidate();
-    } else if (atmospheric && !queued) {
-      // Sky, clouds and the world use the same cadence. The selected desktop
-      // view uses a depth-of-field pass, so give that view more time to render.
-      ambientTimer = window.setTimeout(invalidate, selected >= 0 && focusPass ? 52 : coarse ? 27 : 22);
-    }
+    // Let the browser pace both the flight and the live landscape on vsync.
+    // A timer here adds a second wait on top of the next animation frame.
+    if (introElapsed !== null || flight || orbiting || now < ambienceUntil || atmospheric) invalidate();
   }
 
   function renderScene() {
-    air.volume.render(renderer, camera, world, cloudEmergence, passage, viewport, introElapsed !== null || !!flight || orbiting);
+    air.volume.render(renderer, camera, world, viewport,
+      introElapsed !== null || !!flight || orbiting, reduced ? -1 : atmosphereTime);
     const updatesShadows = renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate;
     if (focusPass && selected >= 0 && !flight && !reduced) {
       camera.getWorldDirection(viewDirection);
@@ -660,7 +692,6 @@ export function createAtlas(
   }
 
   function invalidate() {
-    window.clearTimeout(ambientTimer);
     if (!warming && !disposed && !paused && !document.hidden && !queued) queued = requestAnimationFrame(draw);
   }
 
@@ -756,7 +787,7 @@ export function createAtlas(
     flight = null;
     selected = hovered = -1;
     previousOverview = null;
-    introElapsed = -ATLAS_FLIGHT_MS;
+    introElapsed = -ATLAS_BOOK_ENTRANCE_MS;
     introStarts = null;
     introSweep = NaN;
     for (const [index, label] of labels.entries()) {
@@ -770,7 +801,7 @@ export function createAtlas(
     }
     lastMotionFrame = 0;
     controls.enabled = false;
-    applyBookEntrance(-ATLAS_APPROACH_MS);
+    applyBookEntrance(0);
     invalidate();
     journey.onIntroChange(true);
   }
@@ -1007,17 +1038,20 @@ export function createAtlas(
     try {
       if (introRequested && !reduced) {
         if (!software) {
-          // Upload the settled world to the GPU under the cloud cover. Shader
+          // Upload the settled world before revealing the live Atlas. Shader
           // compilation alone leaves the geometry upload for its first reveal.
-          const warmTarget = new T.WebGLRenderTarget(32, 32);
-          renderer.setRenderTarget(warmTarget);
+          // Use the actual screen program variants. A separate linear target
+          // recompiles every material and never warms the display shaders.
+          renderer.setViewport(0, 0, 32, 32);
+          renderer.setScissor(0, 0, 32, 32);
+          renderer.setScissorTest(true);
           try {
-            air.volume.render(renderer, camera, world, 0);
+            air.volume.render(renderer, camera, world);
             renderer.render(scene, camera);
             shadowProfile = profileRise;
           } finally {
-            renderer.setRenderTarget(null);
-            warmTarget.dispose();
+            renderer.setScissorTest(false);
+            viewport.set(0, 0);
           }
         }
         playIntro();
@@ -1030,6 +1064,7 @@ export function createAtlas(
 
   function contextRestored() {
     viewport.set(0, 0);
+    air.volume.reset();
     focusPass?.dispose();
     focusPass = undefined;
     environment?.dispose();
@@ -1084,7 +1119,6 @@ export function createAtlas(
       disposed = true;
       delete surface.dataset.atlasCinematic;
       window.clearTimeout(warmupTimer);
-      window.clearTimeout(ambientTimer);
       resolveReady(false);
       if (queued) cancelAnimationFrame(queued);
       observer.disconnect();
@@ -1122,6 +1156,7 @@ export function createAtlas(
       environment?.dispose();
       reflection?.dispose();
       air.field.uniforms.cloudFlow.value.dispose();
+      air.cloudMap.dispose();
       air.volume.dispose();
       focusPass?.dispose();
       key.shadow.dispose();

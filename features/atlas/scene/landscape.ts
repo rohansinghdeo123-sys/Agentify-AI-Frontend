@@ -12,9 +12,16 @@ type CloudUniforms = ReturnType<typeof createCloudField>["uniforms"];
 
 // The four portal lamps have short, non-overlapping ranges. Three computes
 // visibility during attenuation, before the metal / glass BRDF is evaluated.
-const localLighting = T.ShaderChunk.lights_fragment_begin.replaceAll(
-  "RE_Direct( directLight,", "if (directLight.visible) RE_Direct( directLight,",
-);
+const localLighting = T.ShaderChunk.lights_fragment_begin
+  .replace("getPointLightInfo( pointLight, geometryPosition, directLight );", `
+    {
+      vec3 delta = pointLight.position - geometryPosition;
+      directLight.visible = dot(delta, geometryNormal) > 0. &&
+        (pointLight.distance == 0. || dot(delta, delta) < pointLight.distance * pointLight.distance);
+      if (directLight.visible) getPointLightInfo( pointLight, geometryPosition, directLight );
+    }
+  `)
+  .replaceAll("RE_Direct( directLight,", "if (directLight.visible) RE_Direct( directLight,");
 
 const cloudShadow = /* glsl */ `
   ${cloudFlowGLSL}

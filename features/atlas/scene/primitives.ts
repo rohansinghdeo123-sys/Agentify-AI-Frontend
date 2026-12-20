@@ -82,7 +82,6 @@ export function palette() {
     paper: material(0xf9e8c0, .91),
     binding: material(0x0d332f, .65),
     ink: material(0x896e52, .85),
-    trunk: material(0x504735, .9),
   };
 }
 

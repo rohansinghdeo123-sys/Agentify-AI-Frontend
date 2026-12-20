@@ -274,7 +274,7 @@ export default function LoginPage() {
   const emailInputRef = useRef<HTMLInputElement>(null);
   const emailChoiceRef = useRef<HTMLButtonElement>(null);
   const restorePhoneChoice = useRef(false);
-  const bookStage = useRef<HTMLDivElement>(null);
+  const loginStage = useRef<HTMLDivElement>(null);
 
   const formattedPhone = useMemo(() => normalizePhoneNumber(phoneNumber), [phoneNumber]);
   const signInBlocked = Boolean(authSetupError);
@@ -311,7 +311,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (!signedInUserId) return;
     prepareJourneyAfterSignIn(signedInUserId);
-    const stage = bookStage.current;
+    const stage = loginStage.current;
     let transition: ReturnType<typeof beginBookHandoff>;
     try {
       if (stage) transition = beginBookHandoff(stage, () => {
@@ -327,7 +327,7 @@ export default function LoginPage() {
       return;
     }
 
-    // Navigate as soon as the cloud bridge has covered the login scene.
+    // Swap routes under the same short veil that fades into the live Atlas.
     let active = true;
     let navigating = false;
     void transition.covered.then(() => {
@@ -557,7 +557,7 @@ export default function LoginPage() {
             </>
           )}
 
-          <div ref={bookStage} className={styles.stage} data-login-book-stage data-login-confirmed={showSignedIn || undefined}>
+          <div ref={loginStage} className={styles.stage} data-login-stage>
             <div
               inert={granted && !showSignedIn}
               data-auth-mode={showSignedIn ? undefined : signupPanel ? "signup" : "signin"}
@@ -833,12 +833,6 @@ export default function LoginPage() {
                 </>
               )}
             </div>
-
-            {!showSignedIn && (
-              <div className={styles.bookScene} aria-hidden="true">
-                <div className={styles.book} data-login-atlas-book />
-              </div>
-            )}
           </div>
 
           {granted && !showSignedIn && <p className="sr-only" role="status">Signed in. Opening your study workspace.</p>}
