@@ -32,6 +32,18 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
   await page.addInitScript(() => {
     const phases = new Set<string>();
     const stops = new Set<string>();
+    function checkFlight() {
+      const marker = document.querySelector<HTMLElement>('[data-intro-stage="traveling"]');
+      if (!marker) return;
+      const a = marker.getBoundingClientRect();
+      for (const landed of document.querySelectorAll<HTMLElement>('[data-intro-stage="landed"]')) {
+        const b = landed.getBoundingClientRect();
+        if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) {
+          document.documentElement.dataset.testAtlasOverlap = marker.dataset.mode + "/" + landed.dataset.mode;
+        }
+      }
+      requestAnimationFrame(checkFlight);
+    }
     const witness = new MutationObserver((changes) => {
       if (document.querySelector('[data-intro="true"]')) document.documentElement.dataset.testAtlasIntro = "observed";
       const phase = document.querySelector('[aria-labelledby="learning-journey-title"]')?.getAttribute("data-atlas");
@@ -42,6 +54,7 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
       for (const change of changes) {
         if (change.attributeName !== "data-intro-stage" || !(change.target instanceof HTMLElement)) continue;
         const { mode, introStage } = change.target.dataset;
+        if (introStage === "traveling") requestAnimationFrame(checkFlight);
         if (mode && introStage && introStage !== "waiting") stops.add(`${mode}:${introStage}`);
       }
       if (stops.size) document.documentElement.dataset.testAtlasStops = [...stops].join(",");
@@ -78,6 +91,7 @@ test("the 3D journey plays after sign-in and preserves navigation", async ({ pag
   const replay = scene.getByRole("button", { name: "Replay intro" });
   // The CPU fallback can take longer to complete the same sequence.
   await expect(replay).toBeVisible({ timeout: 55_000 });
+  expect(await page.locator("html").getAttribute("data-test-atlas-overlap")).toBeNull();
   await expect(page.locator("html")).toHaveAttribute("data-test-atlas-stops",
     "planning:traveling,planning:landed,study:traveling,study:landed,revision:traveling,revision:landed,exam:traveling,exam:landed");
   if (hardware) {

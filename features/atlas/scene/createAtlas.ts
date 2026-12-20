@@ -15,7 +15,7 @@ import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { atlasReflectionTexture } from "./reflections";
 import { atlasAtmosphereTime } from "../atmosphereClock";
-import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasBookEntrance, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
+import { ATLAS_APPROACH_MS, ATLAS_BOOK_ENTRANCE_MS, ATLAS_FLIGHT_MS, ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasBookEntrance, atlasCloudFlight, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
 
@@ -177,6 +177,7 @@ export function createAtlas(
   renderer.shadowMap.autoUpdate = false;
   const canvas = renderer.domElement;
   canvas.setAttribute("aria-hidden", "true");
+  canvas.style.transformOrigin = "left bottom";
 
   const scene = new T.Scene();
   const fog = new T.FogExp2(0x466871, .015);
@@ -324,6 +325,7 @@ export function createAtlas(
   let profileRise = 1;
   let shadowProfile = 0;
   let motionResolution = Infinity;
+  const viewport = new T.Vector2();
   let orbiting = false;
   let flight: { elapsed: number; fromEye: T.Vector3; fromTarget: T.Vector3; toEye: T.Vector3; toTarget: T.Vector3 } | null = null;
   let press: { id: number; x: number; y: number } | null = null;
@@ -339,7 +341,8 @@ export function createAtlas(
     }
   });
   let cloudEmergence = 1;
-  let revealingLandscape = false;
+  let passage = 0;
+  let horizon = 0;
 
   function aim(eye: T.Vector3, look: T.Vector3) {
     camera.position.copy(eye);
@@ -352,10 +355,7 @@ export function createAtlas(
     const rise = reveal.islands;
     // The low banks follow the book, the high banks part as its pages open.
     cloudEmergence = .46 * reveal.lift + .35 * reveal.cover + .19 * reveal.islands;
-    // Resize the motion buffer during the book opening, before the full island
-    // geometry first becomes visible and raises the render cost.
-    revealingLandscape = reveal.cover >= .5;
-    air.setWorldReveal(reveal.cover);
+    air.setWorldReveal(reveal.cover, horizon);
     world.visible = rise > 0;
     world.scale.set(1, profileRise, 1);
     world.position.y = -3.2 * (1 - rise);
@@ -382,7 +382,12 @@ export function createAtlas(
 
   function applyBookEntrance(elapsed: number) {
     const cue = atlasBookEntrance(elapsed);
-    markCinematicPhase(cue.phase);
+    const approachTime = elapsed + ATLAS_APPROACH_MS;
+    const flight = atlasCloudFlight(approachTime);
+    passage = flight.passage;
+    horizon = flight.horizon;
+    markCinematicPhase(elapsed < 0 ? "clouds" : cue.phase);
+    spine.group.visible = elapsed >= 0;
     spine.unfold(cue.cover, cue.page);
     spine.group.quaternion.copy(uprightBook).slerp(restingBook, cue.tilt);
     // Keep the center of the bound volume on the flight curve as it tilts.
@@ -397,10 +402,25 @@ export function createAtlas(
     ).add(bookCenter).sub(rotatedCenter);
     revealEnvironment(cue);
     air.setBookPassage(bookCenter.copy(rotatedCenter).multiplyScalar(1 - cue.cover).add(spine.group.position), cue.wake);
-    applyIntro(ATLAS_REVEAL_MS * cue.view);
+    if (flight.distance > 0) {
+      introSweep = NaN;
+      const { distance, steer, roll } = flight;
+      camera.position.copy(introEye);
+      camera.position.x += 3.4 * distance - 2.65 * steer;
+      camera.position.y -= 1.2 * distance + 1.45 * steer;
+      camera.position.z += 29 * distance;
+      target.copy(introTarget);
+      target.y += 1.1 * distance + .9 * steer;
+      camera.lookAt(target);
+      camera.rotateZ(-roll);
+    } else {
+      applyIntro(ATLAS_REVEAL_MS * cue.view);
+    }
   }
 
   function settleBookEntrance() {
+    passage = horizon = 0;
+    spine.group.visible = true;
     spine.group.position.copy(bookRest);
     spine.group.quaternion.identity();
     spine.unfold(1, 1);
@@ -421,6 +441,8 @@ export function createAtlas(
     camera.position.lerpVectors(introEye, homeEye, sweep);
     camera.position.y += Math.sin(Math.PI * sweep) * 1.25;
     target.lerpVectors(introTarget, homeTarget, sweep);
+    // Frame the upper roofs below the title as the book opens on tall screens.
+    target.y += (camera.aspect < 1.12 ? 3.5 : 1.45) * Math.sin(sweep * Math.PI);
     // Move the focus off the book and toward the center of all four entrances.
     target.x += framing.focus * (camera.aspect <= .58 ? 2.0 : 1.55);
     target.y += framing.focus * (camera.aspect <= .58 ? .85 : 1.05);
@@ -478,7 +500,7 @@ export function createAtlas(
     road.lightTime.value = atmosphereTime;
     camera.updateMatrixWorld();
     air.moveClouds(atmosphereTime, frameSeconds, reduced);
-    air.sky.update(camera, homeEye, homeTarget, atmosphereTime, cloudEmergence, reduced);
+    air.sky.update(camera, homeEye, homeTarget, atmosphereTime, Math.max(horizon, cloudEmergence), reduced);
     north.rotation.y = compassAngle + Math.sin(atmosphereTime * .78) * .16;
     if (masteredAt !== null) {
       const pulse = reduced ? 1 : Math.min(1, (now - masteredAt) / 790);
@@ -490,7 +512,7 @@ export function createAtlas(
     const markerFrames = elapsed !== null && elapsed >= ATLAS_REVEAL_MS
       ? havens.map((_, index) => atlasIntroMarker(elapsed, index))
       : null;
-    flyGuide(camera, elapsed, frameSeconds, reduced, selected >= 0 || orbiting, hovered >= 0,
+    flyGuide(camera, elapsed, anchors, profileRise,
       markerFrames?.reduce((strongest, frame) => Math.max(strongest, frame.glow), 0) ?? 0);
     havens.forEach((haven, index) => {
       const strength = index === selected ? 1 : index === hovered ? .9 : index === recommended ? .66 : .34;
@@ -505,7 +527,7 @@ export function createAtlas(
       lamps[index].intensity = world.visible ? 15 + 21 * energy : 0;
     });
     try {
-      syncResolution(introMoving || flight !== null || orbiting, introMoving && revealingLandscape);
+      syncResolution(interactive);
       renderScene();
       if (air.sky.mesh.visible && canvas.dataset.atlasSky !== "live") canvas.dataset.atlasSky = "live";
       if (restoring) {
@@ -533,7 +555,7 @@ export function createAtlas(
   }
 
   function renderScene() {
-    air.volume.render(renderer, camera, world, cloudEmergence);
+    air.volume.render(renderer, camera, world, cloudEmergence, passage, viewport, introElapsed !== null || !!flight || orbiting);
     const updatesShadows = renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate;
     if (focusPass && selected >= 0 && !flight && !reduced) {
       camera.getWorldDirection(viewDirection);
@@ -611,9 +633,14 @@ export function createAtlas(
       if (frame && start) {
         if (label.dataset.introStage !== frame.stage) label.dataset.introStage = frame.stage;
         if (frame.stage === "waiting") continue;
+        // On a narrow screen the flight from the bottom tray can cross an
+        // earlier stop. In that case descend from the portal with the guide.
+        const blocked = frame.stage === "traveling" && positions.some(other =>
+          other.index < index && other.y >= y && other.y < start.y + pinHeight + 6
+          && other.x > Math.min(start.x, x) - pinWidth - 6 && other.x < Math.max(start.x, x) + pinWidth + 6);
         const lift = Math.sin(Math.PI * frame.travel) * Math.min(42, Math.abs(y - start.y) * .16 + 8);
-        const dx = (x - start.x) * frame.travel;
-        const dy = (y - start.y) * frame.travel - lift;
+        const dx = (x - start.x) * (blocked ? 1 : frame.travel);
+        const dy = blocked ? y - start.y - 32 * (1 - frame.travel) : (y - start.y) * frame.travel - lift;
         const reveal = Math.min(1, frame.travel * 12);
         const glow = Math.round(frame.glow * 32);
         const cache = markerStyles[index];
@@ -637,15 +664,29 @@ export function createAtlas(
     if (!warming && !disposed && !paused && !document.hidden && !queued) queued = requestAnimationFrame(draw);
   }
 
-  function syncResolution(moving: boolean, worldReveal: boolean) {
+  function syncResolution(moving: boolean) {
     if (!width || !height) return;
-    const desired = atlasPixelRatio(width, height, devicePixelRatio, maxBufferSide,
-      { software, compact: coarse, moving, motionScale, worldReveal });
-    // Avoid enlarging the buffer repeatedly as frame times fluctuate during a shot.
-    motionResolution = moving ? Math.min(motionResolution, desired) : Infinity;
-    const ratio = moving ? motionResolution : desired;
-    if (canvas.width === Math.floor(width * ratio) && canvas.height === Math.floor(height * ratio)) return;
-    renderer.setDrawingBufferSize(width, height, ratio);
+    const native = atlasPixelRatio(width, height, devicePixelRatio, maxBufferSide,
+      { software, compact: coarse, moving: false, motionScale: 1 });
+    const fullWidth = Math.floor(width * native), fullHeight = Math.floor(height * native);
+    if (canvas.width !== fullWidth || canvas.height !== fullHeight) {
+      renderer.setSize(fullWidth, fullHeight, false);
+      viewport.set(0, 0);
+    }
+    // Keep the GPU allocation stable. Reduce only the rendered rectangle on
+    // sustained overload, then restore 1:1 pixels as soon as the camera rests.
+    if (!moving) motionResolution = Infinity;
+    else {
+      const desired = atlasPixelRatio(width, height, devicePixelRatio, maxBufferSide,
+        { software, compact: coarse, moving, motionScale });
+      motionResolution = Math.min(motionResolution, desired);
+    }
+    const ratio = Math.min(native, motionResolution);
+    const w = Math.max(1, Math.floor(width * ratio)), h = Math.max(1, Math.floor(height * ratio));
+    if (viewport.x === w && viewport.y === h) return;
+    viewport.set(w, h);
+    renderer.setViewport(0, 0, w, h);
+    canvas.style.transform = ratio === native ? "" : `scale(${fullWidth / w},${fullHeight / h})`;
   }
 
   function resize() {
@@ -715,7 +756,7 @@ export function createAtlas(
     flight = null;
     selected = hovered = -1;
     previousOverview = null;
-    introElapsed = -ATLAS_BOOK_ENTRANCE_MS;
+    introElapsed = -ATLAS_FLIGHT_MS;
     introStarts = null;
     introSweep = NaN;
     for (const [index, label] of labels.entries()) {
@@ -729,7 +770,7 @@ export function createAtlas(
     }
     lastMotionFrame = 0;
     controls.enabled = false;
-    applyBookEntrance(0);
+    applyBookEntrance(-ATLAS_APPROACH_MS);
     invalidate();
     journey.onIntroChange(true);
   }
@@ -896,7 +937,7 @@ export function createAtlas(
   }
 
   function hitTest(event: PointerEvent) {
-    const bounds = canvas.getBoundingClientRect();
+    const bounds = surface.getBoundingClientRect();
     pointer.set((event.clientX - bounds.x) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.y) / bounds.height * 2);
     ray.setFromCamera(pointer, camera);
     let nearest = Infinity;
@@ -927,7 +968,7 @@ export function createAtlas(
 
   function pointerMove(event: PointerEvent) {
     if (!reduced && event.isPrimary) {
-      const bounds = canvas.getBoundingClientRect();
+      const bounds = surface.getBoundingClientRect();
       if (bounds.width && bounds.height) {
         air.field.point((event.clientX - bounds.x) / bounds.width, 1 - (event.clientY - bounds.y) / bounds.height,
           atlasAtmosphereTime(event.timeStamp));
@@ -988,6 +1029,7 @@ export function createAtlas(
   }
 
   function contextRestored() {
+    viewport.set(0, 0);
     focusPass?.dispose();
     focusPass = undefined;
     environment?.dispose();

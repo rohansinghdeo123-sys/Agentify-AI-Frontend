@@ -206,7 +206,7 @@ function foilPattern(detailed: boolean) {
   foil.lineJoin = "round";
   foil.lineWidth = 2.8;
   foil.strokeRect(43, 46, 514, 508);
-  foil.lineWidth = 1.5;
+  foil.lineWidth = 2.2;
   foil.strokeRect(55, 58, 490, 484);
   for (const x of [73, 527]) for (const y of [76, 524]) {
     foil.beginPath();
@@ -258,7 +258,8 @@ export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
   trim.roughness = .36;
   const foil = trim.clone();
   foil.alphaMap = foilPattern(detailed);
-  foil.alphaTest = .68;
+  foil.alphaTest = .29;
+  foil.alphaToCoverage = true;
   foil.roughness = .41;
   foil.emissive.setHex(0x51300d);
   foil.emissiveIntensity = .16;
@@ -272,6 +273,11 @@ export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
   const wings: T.Mesh[] = [];
   for (const [side, stack] of [[-1, left], [1, right]] as const) {
     const pageTop = side === -1 ? LEFT_PAPER_TOP : RIGHT_PAPER_TOP;
+    const paper = sheet(side, pageTop, 0, true, detailed);
+    // Use the loose leaf's two-target shader on the bound pages as well.
+    // Their bend weight stays zero. This avoids a new GPU pipeline mid-turn.
+    paper.morphAttributes.position!.push(paper.getAttribute("position"));
+    paper.morphAttributes.normal!.push(paper.getAttribute("normal"));
     wings.push(
       mesh(stack, joined([
         sheet(side, -.15, BOARD_DEPTH - .052, false, detailed),
@@ -280,7 +286,7 @@ export function book(parent: T.Object3D, p: Palette, detailed: boolean) {
       ]), cover),
       mesh(stack, joined(edges(side, -.006, .028, .34, detailed, .012)), trim),
       mesh(stack, joined(edges(side, .028, pageTop, 0, detailed)), sheets),
-      mesh(stack, sheet(side, pageTop, 0, true, detailed), page),
+      mesh(stack, paper, page),
       mesh(stack, sheet(side, -.165, BOARD_DEPTH - .06, false, detailed), foil),
     );
   }

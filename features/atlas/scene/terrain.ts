@@ -1,4 +1,5 @@
 import * as T from "three";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { createCloudVolume } from "./cloudVolume";
 import { DESTINATIONS, type Point } from "./layout";
 import { material, mesh, randomFor, rod, type Palette } from "./primitives";
@@ -201,7 +202,13 @@ function outerLeaves(compact: boolean) {
 }
 
 function plant(parent: T.Object3D, items: Foliage[], compact: boolean, reveal: { value: number }, direction: { value: T.Vector2 }) {
-  const geometry = new T.IcosahedronGeometry(1, 2);
+  // Share vertices at canopy seams before applying the wind shader to the
+  // hundreds of tree instances. The foliage never samples a UV map.
+  const sphere = new T.IcosahedronGeometry(1, 2);
+  sphere.deleteAttribute("uv");
+  sphere.deleteAttribute("normal");
+  const geometry = mergeVertices(sphere);
+  sphere.dispose();
   const positions = geometry.getAttribute("position");
   const colors: number[] = [];
   for (let i = 0; i < positions.count; i++) {

@@ -59,7 +59,7 @@ const skyFragment = `
     // bright centre of the panorama over both sides of the map.
     float tall = 1. - smoothstep(.6, 1.25, aspect);
     vec2 bankUV = vec2(uv.x, uv.y + .105 - .084 * sides);
-    bankUV.x += tall * .211 * smoothstep(0., .22, abs(ray.x - .5)) * sign(ray.x - .5);
+    bankUV.x += tall * (ray.x - .5) * .46;
     bankUV.y = mix(bankUV.y, .55 + (ray.y - .5) * .95, tall);
     vec3 bank = rollingFront(skyPhoto, bankUV, ray.y);
     float tone = dot(sRGBTransferOETF(vec4(bank, 1.)).rgb, vec3(.23,.67,.10));

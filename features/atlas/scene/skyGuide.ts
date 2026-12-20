@@ -1,19 +1,21 @@
 import * as T from "three";
 import { column, emissive, material, mesh, ring, star } from "./primitives";
-import { ATLAS_BOOK_ENTRANCE_MS } from "./presentation";
+import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_INTRO_MS, ATLAS_MARKERS_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS } from "./presentation";
 
 const { smootherstep, lerp } = T.MathUtils;
 
 // Screen composition is independent of the book's varying camera lens. The
 // pass comes forward through the mist before banking into the open sky.
-export function guidePose(elapsed: number | null, aspect: number) {
-  const t = ATLAS_BOOK_ENTRANCE_MS + Math.min(0, elapsed ?? 0);
+type Stop = { x: number; y: number };
+
+export function guidePose(elapsed: number, aspect: number, stops: readonly Stop[]) {
+  const t = ATLAS_BOOK_ENTRANCE_MS + Math.min(0, elapsed);
   const portrait = 1 - smootherstep(aspect, .58, 1.25);
   const approach = smootherstep(t, 640, 2240);
   const retreat = smootherstep(t, 2100, ATLAS_BOOK_ENTRANCE_MS);
   const bank = smootherstep(t, 1490, 2780);
   const pass = approach - retreat;
-  return {
+  const pose = {
     x: lerp(.42, .205, bank) + lerp(.06, -.045, smootherstep(aspect, 1.08, 1.76)) * pass,
     y: lerp(.42, .425 - .153 * portrait, approach) - (.145 - .081 * portrait) * Math.sin(approach * Math.PI) + .044 * pass,
     depth: 17 - 13 * approach + 8 * retreat,
@@ -21,6 +23,26 @@ export function guidePose(elapsed: number | null, aspect: number) {
     bank: -.46 * Math.sin(bank * Math.PI) + .13 * pass,
     turn: -.38 * (1 - bank) + .58 * bank,
   };
+  if (elapsed < ATLAS_MARKERS_MS) return pose;
+
+  // Follow the real portal projections through the zoom. Fly an arc while
+  // the label travels, then hover through its illumination before taking off.
+  const leg = Math.floor((elapsed - ATLAS_MARKERS_MS) / MARKER_INTERVAL_MS);
+  const departure = ATLAS_MARKERS_MS + leg * MARKER_INTERVAL_MS;
+  const exit = leg >= stops.length;
+  const start = leg === 0 ? pose : stops[leg - 1];
+  const end = exit ? { x: Math.min(.938, start.x + .25), y: start.y - .095 } : stops[leg];
+  const u = smootherstep(elapsed, departure, exit ? ATLAS_INTRO_MS : departure + MARKER_TRAVEL_MS);
+  const arc = Math.sin(Math.PI * u);
+  const direction = Math.sign(end.x - start.x);
+  const span = lerp(.162, .218, portrait);
+  pose.x = lerp(start.x, end.x, u);
+  pose.y = lerp(start.y, end.y, u) - arc * (exit ? .01 : lerp(.085, .042, portrait));
+  pose.depth = lerp(leg === 0 ? pose.depth : 8, exit ? 16 : 8, u) - 1.88 * arc;
+  pose.span = exit ? span * (1 - u) : lerp(leg === 0 ? pose.span : span, span, u) + .038 * arc;
+  pose.turn = lerp(leg === 0 ? pose.turn : 0, 0, u) + direction * arc * 1.02;
+  pose.bank = -.34 * arc * direction;
+  return pose;
 }
 
 // A curved, tapered pinion. The web is recessed inside a bevelled gilt edge.
@@ -95,38 +117,47 @@ export function createSkyGuide(scene: T.Scene, batch: (part: T.Group) => void) {
   mount.add(body, tail, ...wings);
   mount.traverse((part) => { part.castShadow = false; part.receiveShadow = false; });
 
-  let visibility = 1;
-  let attention = 0;
-  let beat = 0;
+  const projected = new T.Vector3();
+  const stops: Stop[] = [];
   const offset = new T.Vector3();
   const poseRotation = new T.Quaternion();
   const angles = new T.Euler(0, 0, 0, "YXZ");
-  return function fly(camera: T.PerspectiveCamera, elapsed: number | null, dt: number, reduced: boolean,
-    hidden: boolean, interested: boolean, pulse: number) {
-    const ease = reduced ? 1 : 1 - Math.exp(-dt * 12);
-    visibility = lerp(visibility, hidden ? 0 : 1, ease);
-    attention = lerp(attention, interested ? 1 : 0, ease);
-    const pose = guidePose(elapsed, camera.aspect);
-    mount.visible = visibility > .012 && pose.span > .001;
+  return function fly(camera: T.PerspectiveCamera, elapsed: number | null, anchors: readonly T.Vector3[],
+    rise: number, pulse: number) {
+    mount.visible = false;
+    if (elapsed === null || elapsed >= ATLAS_INTRO_MS || elapsed <= 560 - ATLAS_BOOK_ENTRANCE_MS) return;
+    if (elapsed >= ATLAS_MARKERS_MS) {
+      const unitX = Math.min(1, 1 / camera.aspect);
+      const unitY = Math.min(1, camera.aspect);
+      for (let i = 0; i < anchors.length; i++) {
+        projected.copy(anchors[i]);
+        projected.y = (projected.y + 1.6) * rise;
+        projected.project(camera);
+        const point = stops[i] ??= { x: 0, y: 0 };
+        point.x = T.MathUtils.clamp(.5 + projected.x * .5 + (i === 1 ? -.12 : .12) * unitX,
+          .115 * unitX, 1 - .115 * unitX);
+        point.y = T.MathUtils.clamp(.5 - projected.y * .5 - .051 * unitY, .19, .84);
+      }
+    }
+    const pose = guidePose(elapsed, camera.aspect, stops);
+    mount.visible = pose.span > .001;
     if (!mount.visible) return;
-    if (!reduced) beat += dt;
-    const time = reduced ? 0 : beat;
-    const idle = elapsed === null || elapsed >= 0;
+    const time = (elapsed + ATLAS_BOOK_ENTRANCE_MS) / 1000;
     const flutter = Math.sin(13.5 * time + .7 * Math.sin(time * 2));
-    const glide = idle ? smootherstep(Math.sin(time * 1.46), -.15, .8) : .08;
-    const bob = .015 * Math.sin(time * 1.72) - .004 * flutter * (1 - glide);
-    const x = pose.x + .016 * Math.sin(time * .91) + attention * .028;
-    const y = pose.y + bob - .016 * pulse;
+    const glide = Math.min(.88, Math.abs(pose.bank) * 2.15);
+    const bob = .006 * Math.sin(time * 4.2) - .004 * flutter * (1 - glide);
+    const x = pose.x;
+    const y = pose.y + bob - .009 * pulse;
     const h = 2 * pose.depth * Math.tan(camera.fov * Math.PI / 360);
     const w = h * camera.aspect;
     // Use the real camera basis to avoid a second canvas or overlay render.
     offset.set((x - .5) * w, (.5 - y) * h, -pose.depth);
     mount.position.copy(offset).applyMatrix4(camera.matrixWorld);
-    const yaw = pose.turn + Math.atan((.5 - x) * w / pose.depth) + .12 * attention;
+    const yaw = pose.turn + Math.atan((.5 - x) * w / pose.depth);
     const pitch = Math.atan((.5 - y) * h / pose.depth);
     angles.set(pitch + .10 * Math.sin(time * 1.7) - .06, yaw, pose.bank + .085 * Math.sin(time * 1.2));
     mount.quaternion.copy(camera.quaternion).multiply(poseRotation.setFromEuler(angles));
-    mount.scale.setScalar(Math.min(w, h) * pose.span * visibility / 4.65);
+    mount.scale.setScalar(Math.min(w, h) * pose.span / 4.65);
     wings.forEach((wing, i) => {
       const sign = i === 0 ? -1 : 1;
       wing.rotation.z = sign * (.33 + .48 * flutter * (1 - glide) + pulse * .16);

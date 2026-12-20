@@ -10,6 +10,12 @@ type Weather = {
 };
 type CloudUniforms = ReturnType<typeof createCloudField>["uniforms"];
 
+// The four portal lamps have short, non-overlapping ranges. Three computes
+// visibility during attenuation, before the metal / glass BRDF is evaluated.
+const localLighting = T.ShaderChunk.lights_fragment_begin.replaceAll(
+  "RE_Direct( directLight,", "if (directLight.visible) RE_Direct( directLight,",
+);
+
 const cloudShadow = /* glsl */ `
   ${cloudFlowGLSL}
   float weatherShadow(vec2 point) {
@@ -111,7 +117,9 @@ export function landscape(parent: T.Object3D, compact: boolean, weather: Weather
         #endif
         atlasShadowPoint = (modelMatrix * shadowPoint).xz;
       `);
-      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <lights_fragment_begin>", localLighting)
+        .replace("#include <common>", `
         #include <common>
         varying vec2 atlasShadowPoint;
         ${cloudShadow}

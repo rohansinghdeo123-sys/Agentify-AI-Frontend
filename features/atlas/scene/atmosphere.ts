@@ -19,6 +19,7 @@ const waterFragment = `
   uniform float time;
   uniform float daylight;
   uniform float reveal;
+  uniform float approach;
   uniform sampler2D reflectionMap;
   uniform vec2 wind;
   ${cloudFlowGLSL}
@@ -29,7 +30,7 @@ const waterFragment = `
     vec2 drift = world.xz - wind * time * .12;
     vec3 cloud = atlasWeather(world.xz * .023, .85);
     vec2 swell = texture2D(cloudFlow, drift * vec2(.069, .36) + cloud.rg * .22).rg - .5;
-    vec2 chop = texture2D(cloudFlow, (drift + wind * time * .2) * vec2(.20, .92) + swell * .16).rg - .5;
+    vec2 chop = texture2D(cloudFlow, (drift + wind * time * .2) * vec2(.37, 1.32) + swell * .16).rg - .5;
     vec3 n = normalize(vec3(.12 * swell.x + .086 * chop.x, 1., .23 * swell.y + .17 * chop.y));
     vec3 ray = reflect(-view, n);
     vec2 uv = vec2(.5 + .53 * ray.x, .18 + .93 * ray.y);
@@ -41,14 +42,18 @@ const waterFragment = `
     vec3 color = deep + light * (sqrt(bank) * (.23 + .62 * fresnel) + shine * .60);
     float gutter = exp(-distance(world.xz, vec2(-.8,10.)) * .55);
     color += vec3(1.,.63,.23) * gutter * (.27 + .61 * abs(chop.x));
-    float shore = smoothstep(.32,.61, view.y + (cloud.r-.5)*.145);
-    float edge = 1. - smoothstep(31.,63.,length(world.xz));
+    float shore = smoothstep(.32 - approach * .115, .61 - approach * .19, view.y + (cloud.r-.5)*.064);
+    // Keep the channel reflective as the camera banks, letting the banks
+    // obscure the far edge instead of dragging the horizon across the sky.
+    shore *= 1. - approach * smoothstep(.09, .68, abs(view.x));
+    float edge = 1. - smoothstep(31. + approach * 19.,63.,length(world.xz));
     float shadow = smoothstep(.29, .67, cloud.r * .72 + cloud.b * .28);
     color *= 1. - .19 * shadow;
     // The opened book shades the water immediately below the page block.
     vec2 book = abs(world.xz - vec2(-.56,8.5)) - vec2(7.4,2.75);
     color *= 1. - .49 * (1. - smoothstep(-.7,1.7,max(book.x,book.y) + .21 * chop.x));
-    float alpha = reveal * edge * shore * (.90 - .24 * cloud.b);
+    color *= mix(vec3(1.), vec3(.68,.73,.81), approach);
+    float alpha = reveal * edge * shore * mix(.90 - .24 * cloud.b, .98, approach);
     gl_FragColor=sRGBTransferEOTF(vec4(color, alpha));
     gl_FragColor.rgb = inCloud(gl_FragColor.rgb, 1. / gl_FragCoord.w);
     #include <colorspace_fragment>
@@ -64,10 +69,11 @@ export function atmosphere(parent: T.Scene, compact: boolean, software: boolean,
   const windDirection = { value: new T.Vector2(.64, .28) };
   const cloudLayer = clouds(group, compact, software, redraw, windDirection);
   const reveal = { value: 1 };
+  const approach = { value: 0 };
   const water = mesh(group, new T.PlaneGeometry(130, 130), new T.ShaderMaterial({
     vertexShader: waterVertex, fragmentShader: waterFragment, transparent: true, depthWrite: false,
     uniforms: { ...cloudLayer.field.uniforms, ...cloudLayer.volume.uniforms, time: waterTime, daylight, wind: windDirection,
-      reveal, reflectionMap: { value: cloudLayer.cloudMap } },
+      reveal, approach, reflectionMap: { value: cloudLayer.cloudMap } },
   }), [0, -1.45, 0]);
   water.rotation.x = -Math.PI / 2;
   water.renderOrder = -1;
@@ -97,10 +103,11 @@ export function atmosphere(parent: T.Scene, compact: boolean, software: boolean,
     moveLandscape(time: number) { waterTime.value = time; },
     ...horizon,
     ...cloudLayer,
-    setWorldReveal(progress: number) {
+    setWorldReveal(progress: number, flight: number) {
       horizon.setWorldReveal(progress);
-      reveal.value = progress;
-      water.visible = progress > 0;
+      approach.value = flight;
+      reveal.value = Math.max(progress, flight);
+      water.visible = reveal.value > 0;
     },
   };
 }

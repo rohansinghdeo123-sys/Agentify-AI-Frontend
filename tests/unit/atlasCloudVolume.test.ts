@@ -33,6 +33,33 @@ describe("Atlas cloud depth and motion", () => {
     cloudFlow.value.dispose();
   });
 
+  it("matches the rendered viewport during the crossing and restores full detail at rest", () => {
+    const field = createCloudField({ value: new T.Vector2(.64, .28) });
+    const volume = createCloudVolume(field, { value: 1 }, false, false);
+    const camera = new T.PerspectiveCamera();
+    const world = new T.Group();
+    const frames: number[][] = [];
+    const renderer = {
+      domElement: { width: 1920, height: 1080 },
+      getRenderTarget: () => null,
+      setRenderTarget: vi.fn(),
+      render(mesh: T.Mesh<T.BufferGeometry, T.ShaderMaterial>) {
+        const u = mesh.material.uniforms;
+        frames.push([u.passage.value, u.samples.value]);
+      },
+    } as unknown as T.WebGLRenderer;
+    volume.resize(1920, 1080);
+    volume.render(renderer, camera, world, 0, 1, new T.Vector2(1280, 720), true);
+    expect(volume.uniforms.atlasPixel.value.toArray()).toEqual([1 / 1280, 1 / 720]);
+    volume.render(renderer, camera, world, 1);
+    expect(volume.uniforms.atlasPixel.value.toArray()).toEqual([1 / 1920, 1 / 1080]);
+    expect(frames[0][0]).toBe(1);
+    expect(frames[1][0]).toBe(0);
+    expect(frames[0][1]).toBeLessThan(frames[1][1]);
+    volume.dispose();
+    field.uniforms.cloudFlow.value.dispose();
+  });
+
   it("uses the active camera, world lift and buffer, and restores the target even on failure", () => {
     const field = createCloudField({ value: new T.Vector2(.64, .28) });
     const volume = createCloudVolume(field, { value: 1 }, true, false);
