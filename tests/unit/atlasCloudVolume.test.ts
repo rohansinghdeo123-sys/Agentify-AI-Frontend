@@ -1,10 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
 import * as T from "three";
 import { createCloudField } from "@/features/atlas/scene/cloudField";
-import { cloudBufferSize, createCloudVolume } from "@/features/atlas/scene/cloudVolume";
+import { cloudBufferSize, createCloudVolume, vaporTexture } from "@/features/atlas/scene/cloudVolume";
 import { overviewCamera } from "@/features/atlas/scene/layout";
 
 describe("Atlas cloud depth and motion", () => {
+  it("wraps the cloud lighting probes at the same tile seams as the moving density", () => {
+    const tile = vaporTexture();
+    const { data, width: n } = tile.image;
+    if (!(data instanceof Uint8Array)) throw new Error("Expected a packed cloud texture");
+    expect(tile.format).toBe(T.RGBAFormat);
+    expect(data.length).toBe(4 * n ** 3);
+    const offset = (x: number, y: number, z: number) =>
+      4 * ((((z + n) % n) * n + (y + n) % n) * n + (x + n) % n);
+    for (const [x, y, z] of [[0, 0, 0], [n - 1, n - 1, n - 1], [1, n - 2, 1], [11, 33, 42]]) {
+      const i = offset(x, y, z);
+      const far = data[offset(x - 2, y + 3, z - 2)];
+      const light = .42 * data[offset(x - 1, y + 1, z - 1)] + .26 * data[offset(x - 1, y + 2, z - 1)] + .32 * far;
+      expect(data[i + 1]).toBe(Math.floor(light));
+      expect(data[i + 2]).toBe(data[offset(x - 2, y - 2, z + 3)]);
+      expect(data[i + 3]).toBe(far);
+    }
+    tile.dispose();
+  });
+
   it.each([
     [3840, 2160, false, false, 360000],
     [1080, 2240, true, false, 165000],

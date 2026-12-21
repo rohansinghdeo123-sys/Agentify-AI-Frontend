@@ -44,8 +44,23 @@ export function vaporTexture() {
     const x = i & 63, y = (i >> 6) & 63, z = i >> 12;
     rough[i] = .72 * data[i] + .19 * sample(3 * y, 3 * z, 3 * x) + .09 * sample(7 * z, 7 * x, 7 * y);
   }
-  const texture = new T.Data3DTexture(rough, size, size, size);
-  texture.format = T.RedFormat;
+  // The light direction is fixed in cloud space. Store its short and long
+  // shadow probes beside density so trilinear filtering moves them together.
+  // One RGBA lookup replaces three separate 3D reads per occupied step.
+  const lit = new Uint8Array(rough.length * 4);
+  const at = (x: number, y: number, z: number) =>
+    rough[((z & 63) * size + (y & 63)) * size + (x & 63)];
+  for (let i = 0; i < rough.length; i++) {
+    const x = i & 63, y = (i >> 6) & 63, z = i >> 12;
+    const near = at(x - 1, y + 1, z - 1);
+    const far = at(x - 2, y + 3, z - 2);
+    lit[4 * i] = rough[i];
+    lit[4 * i + 1] = .42 * near + .26 * at(x - 1, y + 2, z - 1) + .32 * far;
+    lit[4 * i + 2] = at(x - 2, y - 2, z + 3);
+    lit[4 * i + 3] = far;
+  }
+  const texture = new T.Data3DTexture(lit, size, size, size);
+  texture.format = T.RGBAFormat;
   texture.wrapS = texture.wrapT = texture.wrapR = T.RepeatWrapping;
   texture.minFilter = texture.magFilter = T.LinearFilter;
   texture.needsUpdate = true;
@@ -94,11 +109,17 @@ const fragmentShader = /* glsl */ `
   vec4 crossing() {
     vec3 origin = vec3(approach.x * .72, 0., 11.5 - approach.y);
     float first = max(.16, -8. - origin.z);
-    float stepSize = (21. - origin.z - first) / float(samples);
+    // Keep the spacing stable as the camera exits the bank. Otherwise the
+    // last few metres get oversampled just as the lower layer comes in.
+    float last = 21. - origin.z;
+    float stepSize = max(1.04, (last - first) / float(samples));
     vec3 wind = vec3(cloudAdvection.x, .075 * cloudAdvection.y, cloudAdvection.y);
     float weight = 0., light = 0., depth = 0.;
     for (int i = 0; i < samples; ++i) {
-      float t = first + (float(i) + .5) * stepSize;
+      float start = first + float(i) * stepSize;
+      if (start >= last) break;
+      float segment = min(stepSize, last - start);
+      float t = start + .5 * segment;
       vec3 p = origin + vec3(bankRay, 1.) * t;
       float ridge = 1. - smoothstep(1.4, 8., abs(p.z + p.x * .28 - 1.2));
       float shelf = 1. - smoothstep(2., 9., abs(p.z - 12.));
@@ -118,7 +139,8 @@ const fragmentShader = /* glsl */ `
       // smooth lobes, especially where the sun catches the thin front.
       float wisp = billow(uv.yzx * 14.7 + fold * vec3(.069,-.15,.12));
       vec3 q = uv + (fold - .5) * vec3(.023,-.036,.028) + (wisp - .5) * .02;
-      float body = billow(q);
+      vec2 lobe = textureLod(vapor, q, 0.).rg;
+      float body = lobe.r;
       #ifdef EDGE_DETAIL
         wisp += .44 * (billow(uv * 48. + wisp * .09) - .55);
       #endif
@@ -126,15 +148,14 @@ const fragmentShader = /* glsl */ `
       float density = envelope * smoothstep(.39, .75, textureDensity
         + clamp(rim * .14, -.34, .44) - .40 * (1. - envelope));
       if (density < .002) continue;
-      vec3 sun = vec3(-.012,.022,-.013);
-      float shade = .68 * billow(q + sun) + .32 * billow(q + sun * 2.4);
+      float shade = lobe.g;
       float lighting = .69 + (body - shade) * .48 + .115 * (wisp - .5)
                        - .285 * smoothstep(.2, 4., rim) + .13 * bankRay.y;
       // Multiple scattering softens the nearest fog without flattening
       // the illuminated edge on the other side of the opening.
       float radiance = mix(.50 + .125 * bankRay.y + .09 * (fold - .5) + .065 * (wisp - .5),
                            clamp(lighting, .15, 1.), smoothstep(.2, 5., t));
-      float absorb = (1. - weight) * (1. - exp(-.69 * density * stepSize));
+      float absorb = (1. - weight) * (1. - exp(-.69 * density * segment));
       weight += absorb;
       light += radiance * absorb;
       depth += t * absorb;
@@ -178,11 +199,11 @@ const fragmentShader = /* glsl */ `
     // Clip the interval against the actual bank footprint at grazing angles.
     // Otherwise most of the samples miss the volume during a wide orbit.
     vec2 inv = 1. / mix(vec2(.00001), direction.xz, greaterThan(abs(direction.xz), vec2(.00001)));
-    vec2 a = (vec2(-21., -12.) - origin.xz) * inv;
-    vec2 b = (vec2(25., 18.) - origin.xz) * inv;
+    vec2 a = (vec2(-21., -14.) - origin.xz) * inv;
+    vec2 b = (vec2(25., 20.) - origin.xz) * inv;
     vec2 entry = min(a, b), exitAt = max(a, b);
-    float first = max(max(1., (level - 9.5) / descent), max(entry.x, entry.y));
-    float last = min(min(96., (level + 4.) / descent), min(exitAt.x, exitAt.y));
+    float first = max(max(1., (level - 10.) / descent), max(entry.x, entry.y));
+    float last = min(min(96., (level + 5.) / descent), min(exitAt.x, exitAt.y));
     if (first >= last) {
       return;
     }
@@ -199,38 +220,41 @@ const fragmentShader = /* glsl */ `
       float slopeHeight = level - descent * (first + offset);
       float flank = smoothstep(6., 14., abs(p.x - 2.));
       float nearBook = smoothstep(6., 15., p.z);
-      float boundary = (1. - smoothstep(1., 12., -p.z)) * (1. - smoothstep(14., 18., p.z));
+      float boundary = (1. - smoothstep(3., 14., -p.z)) * (1. - smoothstep(16., 20., p.z));
       boundary *= 1. - smoothstep(9., 23., abs(p.x - 2.));
-      float h = slopeHeight - flank * .68 - nearBook * (3.02 + flank * 1.6);
-      float thickness = 2.35 + flank * 1.3;
+      // Deepen the cloud bed below the path. Add height on the flanks
+      // while leaving the middle clear at the book and destination portals.
+      float h = slopeHeight - flank * .91 - nearBook * (1.82 + flank * 2.25);
+      float thickness = 3.12 + flank * 1.15;
       if (abs(h) > thickness || boundary <= .001) continue;
 
       // A broad rolling front, with faster eddies breaking off its edges.
       vec3 uv = (p + vec3(gust.x,0.,gust.y)) * vec3(.017,.022,.017);
       vec3 fold = uv.zxy * 3.26 + flow.zxy * 2.41;
-      float curl = billow(fold);
+      vec2 eddy = textureLod(vapor, fold, 0.).rb;
+      float curl = eddy.r;
       vec3 q = uv + flow * .64 + (curl - .5) * .018;
-      float coarseShape = billow(q) * .63 + curl * .235;
+      vec4 lobe = textureLod(vapor, q, 0.);
+      float coarseShape = lobe.r * .63 + curl * .235;
       float profile = h / thickness;
       float edge = .62 * profile * profile;
       // Even the maximum detail and erosion, .135 * (1 + .45 * .46),
       // cannot push these samples into the non-zero density interval.
-      if (coarseShape + .163 < .414 + edge) continue;
+      if (coarseShape + .163 < .322 + edge) continue;
       float detail = billow(uv.yzx * 9.8 + flow.yzx * 7.88 + curl * .039);
       #ifdef EDGE_DETAIL
         float erosion = billow(uv * 24. + flow * 20. + detail * .093);
         detail += (erosion - .55) * .46;
       #endif
       float shape = coarseShape + detail * .135;
-      float density = smoothstep(.414, .625, shape - edge);
+      float density = smoothstep(.322, .558, shape - edge);
       if (density < .004) continue;
 
       // Optical thickness along the same back-left light as the architecture.
-      vec3 towardSun = vec3(-.009, .015, -.012);
-      float blocker = billow(q + towardSun) * .72 + billow(fold + towardSun.zxy * 3.26) * .28;
+      float blocker = mix(lobe.r, lobe.g, .62) * .72 + eddy.g * .28;
       float sun = clamp(.59 + profile * .48 + (shape - blocker) * 1.13
-                        + (detail - .56) * .22 - .23 * billow(q + towardSun * 3.), 0., 1.);
-      float extinction = density * boundary * mix(.63, .68, flank);
+                        + (detail - .56) * .22 - .23 * lobe.a, 0., 1.);
+      float extinction = density * boundary * .84;
       float absorb = (1. - weight) * (1. - exp(-extinction * stride));
       luminosity += sun * absorb;
       mean += offset * absorb;
@@ -265,10 +289,13 @@ export const cloudScatterGLSL = /* glsl */ `
   uniform vec2 atlasPixel;
   uniform vec2 atlasOffset;
   uniform float atlasDay;
-  vec3 inCloud(vec3 surface, float depth) {
+  vec4 cloudColumn() {
     vec2 uv = (gl_FragCoord.xy + atlasOffset) * atlasPixel;
     vec4 column = texture2D(atlasVapor, uv);
     if (atlasBlend > 0.) column = mix(column, texture2D(atlasNextVapor, uv), atlasBlend);
+    return column;
+  }
+  vec3 scatterColumn(vec3 surface, float depth, vec4 column) {
     if (column.a < .002) return surface;
     float mid = column.g * 96.;
     float span = 1.05 + column.b * 26.;
@@ -278,6 +305,9 @@ export const cloudScatterGLSL = /* glsl */ `
     vec3 light = mix(shade, lit, smoothstep(.02, .99, column.r));
     light += lit * .19 * column.r * (1. - column.a);
     return mix(surface, sRGBTransferEOTF(vec4(light,1.)).rgb, extinction);
+  }
+  vec3 inCloud(vec3 surface, float depth) {
+    return scatterColumn(surface, depth, cloudColumn());
   }
 `;
 

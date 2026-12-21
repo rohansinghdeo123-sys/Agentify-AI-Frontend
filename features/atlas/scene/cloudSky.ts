@@ -81,6 +81,7 @@ const skyFragment = `
   }
 
   void main() {
+    vec4 column = cloudColumn();
     vec2 p = (skyUV - .5 - coverOffset.xy) / coverOffset.z + .5;
     vec2 photoUV = (p - .5) * viewportCrop + vec2(.5, .5 + .04 * (1. - viewportCrop.y));
     vec3 skyPoint = cameraPosition + skyRay * (49. / max(.44, -skyRay.z));
@@ -94,7 +95,23 @@ const skyFragment = `
     photoUV = 1. - abs(1. - mod(photoUV, 2.));
     // The volume is live even while the panorama is decoding or unavailable.
     vec3 inputColor = vec3(.46,.58,.68) + .28 * field.g;
-    if (hasPanorama) inputColor = sRGBTransferOETF(texture2D(skyPhoto, photoUV)).rgb;
+    // The underside of the panorama is mostly shadow. Carry the sunlit
+    // cumulus from above the horizon down into the volume beneath Atlas.
+    // Sample with the same parallax and wind, without adding a screen layer.
+    float deck = (1. - smoothstep(.28, .76, skyUV.y)) * (1. - approach.w);
+    if (hasPanorama) {
+      vec3 source = texture2D(skyPhoto, photoUV).rgb;
+      if (approach.w < 1.) {
+        vec2 detailUV = vec2(.5, .36) + vec2(.5 - photoUV.x, photoUV.y) * vec2(.92, .87);
+        detailUV += vec2(-.27, .19) * (1. - viewportCrop.x);
+        detailUV = 1. - abs(1. - mod(detailUV, 2.));
+        vec3 detail = texture2D(skyPhoto, detailUV).rgb;
+        float tone = sqrt(dot(detail, vec3(.23,.67,.10)));
+        column.r = mix(column.r, .3 * column.r + .70 * tone, deck);
+        source = mix(source, detail, deck);
+      }
+      inputColor = sRGBTransferOETF(vec4(source, 1.)).rgb;
+    }
     vec4 grade;
     if (daylight > .5) {
       float d = gradientPosition(p, vec2(.375, -.927));
@@ -116,7 +133,7 @@ const skyFragment = `
     color += (field.b - .5) * .033;
     color = cloudHorizon(skyUV, photoUV, field, color);
     gl_FragColor = sRGBTransferEOTF(vec4(color, 1.));
-    gl_FragColor.rgb = inCloud(gl_FragColor.rgb, 120.);
+    gl_FragColor.rgb = scatterColumn(gl_FragColor.rgb, 120., column);
     if (approach.w > 0.) {
       // Light scattered through the thickest mist has less saturation than
       // the clear sky. Return to the exact map grade on emergence.
