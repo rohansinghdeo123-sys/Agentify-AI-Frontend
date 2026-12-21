@@ -26,6 +26,7 @@ const skyFragment = `
   uniform float aspect;
   uniform vec2 cameraShift;
   uniform vec4 cloudGust;
+  uniform vec4 approach;
   uniform vec3 light;
   uniform float daylight;
   ${cloudFlowGLSL}
@@ -116,6 +117,14 @@ const skyFragment = `
     color = cloudHorizon(skyUV, photoUV, field, color);
     gl_FragColor = sRGBTransferEOTF(vec4(color, 1.));
     gl_FragColor.rgb = inCloud(gl_FragColor.rgb, 120.);
+    if (approach.w > 0.) {
+      // Light scattered through the thickest mist has less saturation than
+      // the clear sky. Return to the exact map grade on emergence.
+      vec3 rgb = gl_FragColor.rgb;
+      float luma = dot(rgb, vec3(.2126, .7152, .0722));
+      float scatter = (.37 + .22 * daylight) * approach.w;
+      gl_FragColor.rgb = mix(rgb, luma * vec3(.87, .96, 1.06), scatter);
+    }
     #include <colorspace_fragment>
   }
 `;

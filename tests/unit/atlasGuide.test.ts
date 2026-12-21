@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as T from "three";
-import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_INTRO_MS, ATLAS_MARKERS_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasCloudFlight } from "@/features/atlas/scene/presentation";
+import { ATLAS_APPROACH_MS, ATLAS_BOOK_ENTRANCE_MS, ATLAS_INTRO_MS, ATLAS_MARKERS_MS, MARKER_INTERVAL_MS, MARKER_TRAVEL_MS, atlasCloudFlight } from "@/features/atlas/scene/presentation";
 import { createSkyGuide, guidePose } from "@/features/atlas/scene/skyGuide";
 import { DESTINATIONS, overviewCamera } from "@/features/atlas/scene/layout";
 
@@ -55,15 +55,21 @@ describe("Atlas guide", () => {
     }
   });
 
-  it("moves immediately with the book and settles into the opening pose", () => {
+  it("crosses the front bank before the book rises and clears it before the map appears", () => {
     let prev = 1;
-    for (let ms = 0; ms <= ATLAS_BOOK_ENTRANCE_MS; ms += 20) {
+    let opacity = 1;
+    for (let ms = 0; ms <= ATLAS_APPROACH_MS + ATLAS_BOOK_ENTRANCE_MS; ms += 20) {
       const frame = atlasCloudFlight(ms);
       expect(frame.distance).toBeLessThanOrEqual(prev);
+      expect(frame.passage).toBeLessThanOrEqual(opacity);
+      opacity = frame.passage;
       prev = frame.distance;
     }
-    expect(atlasCloudFlight(0)).toEqual({ distance: 1, steer: 0, roll: 0 });
-    expect(atlasCloudFlight(745).distance).toBeCloseTo(.5);
-    expect(atlasCloudFlight(1490)).toEqual({ distance: 0, steer: 0, roll: 0 });
+    expect(atlasCloudFlight(0)).toEqual({ distance: 1, steer: 0, roll: 0, passage: 1 });
+    expect(atlasCloudFlight(ATLAS_APPROACH_MS).passage).toBe(1);
+    expect(atlasCloudFlight(ATLAS_APPROACH_MS).distance * 29).toBeLessThan(11.5);
+    expect(atlasCloudFlight(2600).passage).toBeGreaterThan(.85);
+    expect(atlasCloudFlight(2600).roll).toBeGreaterThan(.1);
+    expect(atlasCloudFlight(3350)).toEqual({ distance: 0, steer: 0, roll: 0, passage: 0 });
   });
 });

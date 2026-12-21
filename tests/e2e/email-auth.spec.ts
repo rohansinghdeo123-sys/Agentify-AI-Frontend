@@ -318,7 +318,7 @@ test.describe("login to Atlas handoff", () => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height - 36 });
       }
       await expect(atlas.getByRole("button", { name: "Replay intro" })).toBeVisible({ timeout: 65_000 });
-      await expect(root).toHaveAttribute("data-test-book-stages", "rise,settle,opening,world,markers");
+      await expect(root).toHaveAttribute("data-test-book-stages", "clouds,rise,settle,opening,world,markers");
       await expect(root).toHaveAttribute("data-test-book-markers",
         "planning:traveling,planning:landed,study:traveling,study:landed,revision:traveling,revision:landed,exam:traveling,exam:landed");
       await expect(canvas).toHaveCount(1);

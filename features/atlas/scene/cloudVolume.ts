@@ -55,10 +55,17 @@ export function vaporTexture() {
 const vertexShader = /* glsl */ `
   uniform mat4 cameraToWorld;
   uniform mat4 inverseProjection;
+  uniform vec4 approach;
   varying vec3 ray;
+  varying vec2 bankRay;
   void main() {
     vec4 view = inverseProjection * vec4(position.xy, 1., 1.);
     ray = mat3(cameraToWorld) * view.xyz;
+    // Keep the fog corridor framed on wide and portrait lenses. Rotate the
+    // rays with the camera so the whole bank tilts around the flight axis.
+    float aspect = inverseProjection[0][0] / inverseProjection[1][1];
+    float c = cos(approach.z), s = sin(approach.z);
+    bankRay = mat2(c, -s, s, c) * position.xy * vec2(max(.34, aspect * .52), .52);
     gl_Position = vec4(position.xy, 0., 1.);
   }
 `;
@@ -73,10 +80,68 @@ const fragmentShader = /* glsl */ `
   uniform vec4 islands[ISLAND_COUNT];
   uniform int samples;
   varying vec3 ray;
+  varying vec2 bankRay;
+  uniform vec4 approach;
 
   float billow(vec3 uv) {
     // Single mip volume. Avoid implicit derivatives inside divergent rays.
     return textureLod(vapor, uv, 0.).r;
+  }
+
+  // Flight-local coordinates. The camera travels through a slanted front,
+  // a pocket of mist and a split shelf deeper in the same noise volume.
+  // March front to back so close folds cross the lens fastest.
+  vec4 crossing() {
+    vec3 origin = vec3(approach.x * .72, 0., 11.5 - approach.y);
+    float first = max(.16, -8. - origin.z);
+    float stepSize = (21. - origin.z - first) / float(samples);
+    vec3 wind = vec3(cloudAdvection.x, .075 * cloudAdvection.y, cloudAdvection.y);
+    float weight = 0., light = 0., depth = 0.;
+    for (int i = 0; i < samples; ++i) {
+      float t = first + (float(i) + .5) * stepSize;
+      vec3 p = origin + vec3(bankRay, 1.) * t;
+      float ridge = 1. - smoothstep(1.4, 8., abs(p.z + p.x * .28 - 1.2));
+      float shelf = 1. - smoothstep(2., 9., abs(p.z - 12.));
+      float flank = smoothstep(.4, 4.8, abs(p.x + 1.1 - .11 * (p.z - 10.)));
+      vec2 bend = vec2((p.x - 4.2) * .165, (p.z - 1.) * .19);
+      float swell = 1. - smoothstep(.09, 1.1, dot(bend, bend));
+      float crest = -2.1 + ridge * (3.45 + swell * 3.4 + .82 * flank)
+                           + shelf * (1.4 + flank * 4.2);
+      float base = -10. + 5.8 * smoothstep(-3., 9., p.x) * ridge;
+      float rim = min(crest - p.y, p.y - base);
+      float envelope = max(ridge, shelf * (.69 + .31 * flank));
+      if (rim < -2.4 || envelope < .015) continue;
+
+      vec3 uv = p * vec3(.011,.014,.012) + wind * .93 + vec3(.44,.14,.8);
+      float fold = billow(uv.zxy * 3.18 + wind.zxy * .29);
+      // Shear neighbouring scales in different directions to break up the
+      // smooth lobes, especially where the sun catches the thin front.
+      float wisp = billow(uv.yzx * 14.7 + fold * vec3(.069,-.15,.12));
+      vec3 q = uv + (fold - .5) * vec3(.023,-.036,.028) + (wisp - .5) * .02;
+      float body = billow(q);
+      #ifdef EDGE_DETAIL
+        wisp += .44 * (billow(uv * 48. + wisp * .09) - .55);
+      #endif
+      float textureDensity = body * .59 + fold * .24 + wisp * .17;
+      float density = envelope * smoothstep(.39, .75, textureDensity
+        + clamp(rim * .14, -.34, .44) - .40 * (1. - envelope));
+      if (density < .002) continue;
+      vec3 sun = vec3(-.012,.022,-.013);
+      float shade = .68 * billow(q + sun) + .32 * billow(q + sun * 2.4);
+      float lighting = .69 + (body - shade) * .48 + .115 * (wisp - .5)
+                       - .285 * smoothstep(.2, 4., rim) + .13 * bankRay.y;
+      // Multiple scattering softens the nearest fog without flattening
+      // the illuminated edge on the other side of the opening.
+      float radiance = mix(.50 + .125 * bankRay.y + .09 * (fold - .5) + .065 * (wisp - .5),
+                           clamp(lighting, .15, 1.), smoothstep(.2, 5., t));
+      float absorb = (1. - weight) * (1. - exp(-.69 * density * stepSize));
+      weight += absorb;
+      light += radiance * absorb;
+      depth += t * absorb;
+      if (weight > .992) break;
+    }
+    float norm = 1. / max(.001, weight);
+    return vec4(light * norm, depth * norm / 96., .065, weight * approach.w);
   }
 
   // Penumbrae follow the actual platform positions, including the taller mobile
@@ -94,7 +159,11 @@ const fragmentShader = /* glsl */ `
   }
 
   void main() {
-    gl_FragColor = vec4(0.);
+    vec4 front = vec4(0.);
+    if (approach.w > 0.) front = crossing();
+    gl_FragColor = front;
+    // Only integrate both fields during the short, transparent tail.
+    if (approach.w >= .999 || front.a > .99) return;
     // March only the inclined band below the causeway, in Atlas coordinates.
     // One unit of t is one unit of view depth, also when the camera orbits.
     // Keep the sky in place as the four destinations rise into view.
@@ -177,7 +246,14 @@ const fragmentShader = /* glsl */ `
     float spread = sqrt(max(0., square * norm - mean * mean));
     float light = luminosity * norm;
     if (weight > .005) light *= 1. - .48 * shelter(origin + direction * (first + mean));
-    gl_FragColor = vec4(light, (first + mean) / 96., spread / 12., weight);
+    vec3 deck = vec3(light, (first + mean) / 96., spread / 12.);
+    if (approach.w <= 0.) {
+      gl_FragColor = vec4(deck, weight);
+      return;
+    }
+    float behind = weight * (1. - approach.w) * (1. - front.a);
+    float opacity = behind + front.a;
+    gl_FragColor = vec4((front.rgb * front.a + deck * behind) / max(.0001, opacity), opacity);
   }
 `;
 
@@ -234,11 +310,13 @@ export function createCloudVolume(
     atlasPixel: { value: new T.Vector2() },
     atlasOffset: { value: new T.Vector2() },
     atlasDay: daylight,
+    approach: { value: new T.Vector4(0, 0, 0, 0) },
   };
   const vapor = vaporTexture();
   const fullSamples = software ? 10 : compact ? 16 : 24;
   const inputs = {
     vapor: { value: vapor },
+    approach: uniforms.approach,
     cloudAdvection: { value: field.uniforms.cloudAdvection.value },
     cloudGust: field.uniforms.cloudGust,
     bufferSize: { value: new T.Vector2() },
@@ -259,6 +337,9 @@ export function createCloudVolume(
   return {
     uniforms,
     reset,
+    setApproach(x: number, distance: number, roll: number, passage: number) {
+      inputs.approach.value.set(x, distance, roll, passage);
+    },
     resize(width: number, height: number) {
       const [w, h] = cloudBufferSize(width, height, compact, software);
       reset();
@@ -275,7 +356,7 @@ export function createCloudVolume(
       inputs.worldLift.value.set(world.scale.y, world.position.y);
       inputs.samples.value = moving && !software ? (compact ? 13 : 17) : fullSamples;
       const dt = time - previousTime;
-      const calm = !software && time > 0 && field.uniforms.cloudGust.value.z < .001;
+      const calm = !software && time > 0 && inputs.approach.value.w === 0 && field.uniforms.cloudGust.value.z < .001;
       const fixed = calm && lastLift === world.position.y;
       const reuse = fixed && previousTime >= 0 && dt > 0 && dt < .064 &&
         pose.equals(camera.matrixWorld) && lens.equals(camera.projectionMatrixInverse);

@@ -2,34 +2,44 @@ export type Point = [number, number, number];
 export type Destination = "planning" | "study" | "revision" | "exam";
 
 export const VIEW = {
-  eye: [2.7, 12.75, 31.8] as Point,
-  target: [-.55, 5.43, .85] as Point,
+  eye: [3.25, 9.4, 29.5] as Point,
+  target: [-1.05, 5.35, .85] as Point,
   fov: 44.6,
 };
 
 export function overviewCamera(width: number, height: number) {
   const aspect = width / height;
   if (aspect <= .58) {
+    // Centre the open book between the edges before moving in on phones.
     return {
-      eye: [-2.9, 13.15, 24] as Point,
-      target: [1.6, 8.45, 1] as Point,
+      eye: [-2.9, 13.15, 22.2] as Point,
+      target: [.2, 8.45, 1] as Point,
       fov: 2 * Math.atan(.599 / aspect) * 180 / Math.PI,
       rise: 1.48,
     };
   }
   if (aspect < 1.12) {
+    // The lens narrows as a tablet approaches square. Flatten the viewing
+    // angle and move toward the desktop rise to clear the title and spine.
+    const halfHeight = Math.max(.37, .34 / aspect);
+    const square = Math.min(1, Math.max(0, (aspect - .75) / .17));
     return {
-      eye: [-1.4, 13.4, 29] as Point,
-      target: [.32, 7.45, .71] as Point,
-      fov: 2 * Math.atan(Math.max(.37, .34 / aspect)) * 180 / Math.PI,
-      rise: 1.16,
+      eye: [3.1 + .9 * square, 7.8 - .5 * square, 27 + 1.8 * square] as Point,
+      target: [2.15 - .39 * square, 5.36 - .66 * square, .71] as Point,
+      fov: 2 * Math.atan(halfHeight) * 180 / Math.PI,
+      rise: 1.115 - .165 * square,
     };
   }
-  // Leave room above the Exam temple for the centered title on landscape screens.
+  // Keep the same lenses for the book entrance and destination zoom. Lower
+  // the overview camera as it moves closer to keep both ends of the road in view.
   if (height < 550) {
-    return { eye: [4.25, 13.25, 32.5] as Point, target: [-.25, 6.15, .4] as Point, fov: 52, rise: 1 };
+    return { eye: [4.25, 10.75, 30] as Point, target: [-.72, 6.65, .4] as Point, fov: 52, rise: 1 };
   }
-  return { ...VIEW, fov: 2 * Math.atan(Math.max(.41, .60 / aspect)) * 180 / Math.PI, rise: 1 };
+  const fov = 2 * Math.atan(Math.max(.41, .60 / aspect)) * 180 / Math.PI;
+  if (height < 680) {
+    return { eye: [3.25, 8.6, 30.25] as Point, target: [-1.05, 5.75, .85] as Point, fov, rise: 1 };
+  }
+  return { ...VIEW, fov, rise: 1 };
 }
 
 export const DESTINATIONS: { id: Destination; title: string; site: Point; radii: [number, number]; accent: number }[] = [

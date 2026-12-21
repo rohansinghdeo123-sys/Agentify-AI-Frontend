@@ -79,6 +79,11 @@ describe("Atlas cloud depth and motion", () => {
       field.step(t, 1 / 60, false);
       volume.render(renderer, camera, world, undefined, false, t);
     }
+    volume.setApproach(1, 15, .12, 1);
+    advance();
+    advance();
+    expect(bands.splice(0)).toEqual([[], []]);
+    volume.setApproach(0, 0, 0, 0);
     const { atlasVapor, atlasNextVapor, atlasBlend } = volume.uniforms;
     advance();
     const first = atlasVapor.value;

@@ -2,6 +2,9 @@ import { DESTINATIONS } from "./layout";
 
 export const ATLAS_REVEAL_MS = 1100;
 export const ATLAS_BOOK_ENTRANCE_MS = 3180;
+// The book starts to climb inside the front bank. Keep its hinge, guide
+// and marker cues on their original clock, including when replaying.
+export const ATLAS_APPROACH_MS = 1840;
 const ATLAS_ARRIVAL_MS = ATLAS_REVEAL_MS + 500;
 export const ATLAS_MARKERS_MS = ATLAS_REVEAL_MS + 80;
 export const MARKER_TRAVEL_MS = 515;
@@ -16,11 +19,16 @@ function easeBetween(elapsed: number, start: number, end: number) {
 }
 
 export function atlasCloudFlight(ms: number) {
-  // A single dolly alongside the rising book. Finish at the original
-  // opening camera, with no cut or separate cloud-only pre-roll.
-  const travel = easeBetween(ms, 0, 1490);
-  const steer = 4 * travel * (1 - travel);
-  return { distance: 1 - travel, steer, roll: .045 * steer };
+  // Enter already in motion, bank through the crest, then level out
+  // without a velocity discontinuity at the book camera.
+  const t = Math.min(1, Math.max(0, ms / 3350));
+  const distance = (1 - t) ** 2 * (1 + 1.46 * t);
+  return {
+    distance,
+    steer: t === 1 ? 0 : Math.sin(Math.PI * t) ** 2,
+    roll: .17 * easeBetween(ms, 380, 2260) * (1 - easeBetween(ms, 2260, 3350)),
+    passage: 1 - easeBetween(ms, 2380, 3350),
+  };
 }
 
 export function atlasBookEntrance(elapsed: number) {

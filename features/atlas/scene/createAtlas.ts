@@ -14,7 +14,7 @@ import { buildings, compass } from "./architecture";
 import { dressAtlas } from "./materials";
 import { atlasReflectionTexture } from "./reflections";
 import { atlasAtmosphereTime } from "../atmosphereClock";
-import { ATLAS_BOOK_ENTRANCE_MS, ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasBookEntrance, atlasCloudFlight, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
+import { ATLAS_APPROACH_MS, ATLAS_BOOK_ENTRANCE_MS, ATLAS_FOCUS_MS, ATLAS_INTRO_MS, ATLAS_REVEAL_MS, atlasBookEntrance, atlasCloudFlight, atlasIntroFraming, atlasIntroMarker, atlasIntroStep, atlasPixelRatio, cinematicDelta, sampleAtlasMotion } from "./presentation";
 
 export type AtlasOverview = { eye: Point; target: Point; aspect: number };
 
@@ -328,8 +328,9 @@ export function createAtlas(
 
   function applyBookEntrance(elapsed: number) {
     const cue = atlasBookEntrance(elapsed);
-    const flight = atlasCloudFlight(elapsed);
-    markCinematicPhase(cue.phase);
+    const flight = atlasCloudFlight(elapsed + ATLAS_APPROACH_MS);
+    markCinematicPhase(elapsed < 0 ? "clouds" : cue.phase);
+    spine.group.visible = elapsed >= 0;
     spine.unfold(cue.cover, cue.page);
     spine.group.quaternion.copy(uprightBook).slerp(restingBook, cue.tilt);
     // Keep the center of the bound volume on the flight curve as it tilts.
@@ -348,19 +349,23 @@ export function createAtlas(
       introSweep = NaN;
       const { distance, steer, roll } = flight;
       camera.position.copy(introEye);
-      camera.position.x += 1.85 * distance - 1.25 * steer;
-      camera.position.y -= .7 * distance + .65 * steer;
-      camera.position.z += 5.4 * distance;
+      camera.position.x += 3.4 * distance - 2.65 * steer;
+      camera.position.y -= 1.2 * distance + 1.45 * steer;
+      camera.position.z += 29 * distance;
       target.copy(introTarget);
-      target.y += .45 * steer - .75 * distance;
+      target.y += 1.1 * distance + .9 * steer;
       camera.lookAt(target);
       camera.rotateZ(-roll);
+      air.volume.setApproach(camera.position.x - introEye.x, camera.position.z - introEye.z, roll, flight.passage);
     } else {
+      air.volume.setApproach(0, 0, 0, 0);
       applyIntro(ATLAS_REVEAL_MS * cue.view);
     }
   }
 
   function settleBookEntrance() {
+    air.volume.setApproach(0, 0, 0, 0);
+    spine.group.visible = true;
     spine.group.position.copy(bookRest);
     spine.group.quaternion.identity();
     spine.unfold(1, 1);
@@ -696,7 +701,7 @@ export function createAtlas(
     flight = null;
     selected = hovered = -1;
     previousOverview = null;
-    introElapsed = -ATLAS_BOOK_ENTRANCE_MS;
+    introElapsed = -ATLAS_BOOK_ENTRANCE_MS - ATLAS_APPROACH_MS;
     introStarts = null;
     introSweep = NaN;
     for (const [index, label] of labels.entries()) {
@@ -710,7 +715,7 @@ export function createAtlas(
     }
     lastMotionFrame = 0;
     controls.enabled = false;
-    applyBookEntrance(0);
+    applyBookEntrance(-ATLAS_APPROACH_MS);
     invalidate();
     journey.onIntroChange(true);
   }

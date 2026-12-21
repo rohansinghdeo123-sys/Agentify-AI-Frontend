@@ -142,7 +142,7 @@ for (const theme of ["light", "dark"] as const) {
     await testInfo.attach("Atlas performance", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
     expect(gpu).not.toMatch(/swiftshader|software rasterizer|llvmpipe/i);
     expect(errors).toEqual([]);
-    for (const phase of ["rise", "settle", "opening", "world", "markers", "map", "zoom", "focused", "return", "restored"]) {
+    for (const phase of ["clouds", "rise", "settle", "opening", "world", "markers", "map", "zoom", "focused", "return", "restored"]) {
       expect(phases[phase]?.frames, phase).toBeGreaterThan(0);
       if (["map", "focused", "restored"].includes(phase)) expect(phases[phase].lastViewport, phase).toEqual(resolution);
       if (minimumFps > 0) {
