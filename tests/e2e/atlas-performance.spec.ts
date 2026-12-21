@@ -10,27 +10,34 @@ test.use({
   launchOptions: { args: process.env.ATLAS_GPU === "high" ? ["--force-high-performance-gpu"] : [] },
 });
 
-type Frame = [time: number, phase: string];
+// ATLAS_MIN_FPS=60 additionally gates each phase on mean rate, p95 and stalls.
+const minimumFps = Number(process.env.ATLAS_MIN_FPS ?? 0);
+type Frame = [time: number, phase: string, width: number, height: number];
 type Probe = { frames: Frame[]; phase: string };
 declare global {
   interface Window { atlasProbe: Probe }
 }
 
 function summarize(frames: Frame[]) {
-  const samples = new Map<string, number[]>();
+  const samples = new Map<string, { gaps: number[]; minViewport: number[]; lastViewport: number[] }>();
   for (let i = 1; i < frames.length; i++) {
-    const [time, phase] = frames[i];
-    const durations = samples.get(phase) ?? [];
-    durations.push(time - frames[i - 1][0]);
-    samples.set(phase, durations);
+    const [time, phase, w, h] = frames[i];
+    if (!samples.has(phase)) samples.set(phase, { gaps: [], minViewport: [w, h], lastViewport: [] });
+    const sample = samples.get(phase)!;
+    sample.gaps.push(time - frames[i - 1][0]);
+    sample.lastViewport = [w, h];
+    if (w * h < sample.minViewport[0] * sample.minViewport[1]) sample.minViewport = [w, h];
   }
-  return Object.fromEntries(Array.from(samples, ([phase, durations]) => {
+  return Object.fromEntries(Array.from(samples, ([phase, { gaps: durations, minViewport, lastViewport }]) => {
     durations.sort((a, b) => a - b);
     const rank = (q: number) => Math.round(durations[Math.ceil(durations.length * q) - 1] * 10) / 10;
     return [phase, {
       frames: durations.length,
-      fps: Math.round(1000 * durations.length / durations.reduce((sum, n) => sum + n, 0)),
-      medianMs: rank(.5), p95Ms: rank(.95), worstMs: rank(1),
+      fps: Math.round(100_000 * durations.length / durations.reduce((sum, n) => sum + n, 0)) / 100,
+      medianMs: rank(.5), p95Ms: rank(.95), p99Ms: rank(.99), worstMs: rank(1),
+      overBudget60Pct: Math.round(1000 * durations.filter(ms => ms > 1000 / 60).length / durations.length) / 10,
+      longFrames: durations.filter(ms => ms > 50).length,
+      minViewport, lastViewport,
     }];
   }));
 }
@@ -44,20 +51,44 @@ for (const theme of ["light", "dark"] as const) {
       const probe: Probe = { frames: [], phase: "map" };
       window.atlasProbe = probe;
       const gl = WebGL2RenderingContext.prototype;
-      const clear = gl.clear;
-      let last: CSSNumberish | null = null;
-      // Count actual WebGL frame submissions, not callbacks or multiple passes.
-      gl.clear = function (mask) {
-        const canvas = this.canvas;
-        if (canvas instanceof HTMLCanvasElement && canvas.dataset.atlasSky === "live" && mask & this.COLOR_BUFFER_BIT) {
-          const stamp = document.timeline.currentTime;
-          if (stamp !== last) {
-            last = stamp;
-            probe.frames.push([performance.now(), canvas.parentElement?.dataset.atlasCinematic ?? probe.phase]);
-          }
+      // Track the actual drawing rectangle and draw framebuffer without any
+      // synchronous GPU queries in the measured interval.
+      const states = new WeakMap<WebGL2RenderingContext, { screen: boolean; w: number; h: number }>();
+      function state(ctx: WebGL2RenderingContext) {
+        let s = states.get(ctx);
+        if (!s) {
+          s = { screen: true, w: ctx.canvas.width, h: ctx.canvas.height };
+          states.set(ctx, s);
         }
-        clear.call(this, mask);
+        return s;
+      }
+      const { bindFramebuffer, viewport, drawArrays, drawElements, drawArraysInstanced, drawElementsInstanced, blitFramebuffer } = gl;
+      gl.bindFramebuffer = function (target, fb) {
+        if (target !== this.READ_FRAMEBUFFER) state(this).screen = fb === null;
+        bindFramebuffer.call(this, target, fb);
       };
+      gl.viewport = function (x, y, w, h) {
+        const s = state(this);
+        s.w = w;
+        s.h = h;
+        viewport.call(this, x, y, w, h);
+      };
+      let last: CSSNumberish | null = null;
+      // Only the first canvas draw per animation tick counts. GPU presentation
+      // may still differ from browser submissions.
+      function record(ctx: WebGL2RenderingContext) {
+        const s = state(ctx);
+        if (!s.screen || last === document.timeline.currentTime) return;
+        const canvas = ctx.canvas;
+        if (!(canvas instanceof HTMLCanvasElement) || canvas.dataset.atlasSky !== "live") return;
+        last = document.timeline.currentTime;
+        probe.frames.push([performance.now(), canvas.parentElement?.dataset.atlasCinematic ?? probe.phase, s.w, s.h]);
+      }
+      gl.drawArrays = function (...args) { record(this); drawArrays.apply(this, args); };
+      gl.drawElements = function (...args) { record(this); drawElements.apply(this, args); };
+      gl.drawArraysInstanced = function (...args) { record(this); drawArraysInstanced.apply(this, args); };
+      gl.drawElementsInstanced = function (...args) { record(this); drawElementsInstanced.apply(this, args); };
+      gl.blitFramebuffer = function (...args) { record(this); blitFramebuffer.apply(this, args); };
     });
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -68,16 +99,34 @@ for (const theme of ["light", "dark"] as const) {
     const scene = page.locator('section[aria-labelledby="learning-journey-title"]');
     await expect(scene).toHaveAttribute("data-atlas", "ready", { timeout: 60_000 });
     await expect(scene.getByRole("button", { name: "Replay intro" })).toBeVisible({ timeout: 40_000 });
-    // Fixed windows include slow frames. Disable input automation during sampling.
+    // Count slow frames against the flight until it actually lands. Under
+    // system load a fixed timeout can expire before even one zoom draw.
+    const waitForLanding = async (phase: string) => {
+      await page.waitForTimeout(1000);
+      await page.waitForFunction(expected => {
+        const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-atlas-sky="live"]');
+        const last = window.atlasProbe.frames.at(-1);
+        return canvas && last && last[1] === expected && last[2] === canvas.width && last[3] === canvas.height;
+      }, phase);
+    };
+    // Fixed observation windows include slow frames.
     await page.waitForTimeout(2400);
     await scene.getByRole("button", { name: "Preview Study Lab" }).evaluate(button => {
       window.atlasProbe.phase = "zoom";
       (button as HTMLButtonElement).click();
     });
     await expect(scene.locator("#workspace-preview")).toBeVisible();
-    await page.waitForTimeout(1000);
+    await waitForLanding("zoom");
     await page.evaluate(() => { window.atlasProbe.phase = "focused"; });
     await page.waitForTimeout(1800);
+    await scene.getByRole("button", { name: "Back to Journey" }).evaluate(button => {
+      window.atlasProbe.phase = "return";
+      (button as HTMLButtonElement).click();
+    });
+    await expect(scene.locator("#workspace-preview")).toBeHidden();
+    await waitForLanding("return");
+    await page.evaluate(() => { window.atlasProbe.phase = "restored"; });
+    await page.waitForTimeout(1200);
     const { gpu, frames, resolution } = await scene.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
       const gl = canvas.getContext("webgl2")!;
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
@@ -93,8 +142,14 @@ for (const theme of ["light", "dark"] as const) {
     await testInfo.attach("Atlas performance", { body: JSON.stringify(report, null, 2), contentType: "application/json" });
     expect(gpu).not.toMatch(/swiftshader|software rasterizer|llvmpipe/i);
     expect(errors).toEqual([]);
-    for (const phase of ["rise", "opening", "world", "markers", "map", "zoom", "focused"]) {
+    for (const phase of ["rise", "settle", "opening", "world", "markers", "map", "zoom", "focused", "return", "restored"]) {
       expect(phases[phase]?.frames, phase).toBeGreaterThan(0);
+      if (["map", "focused", "restored"].includes(phase)) expect(phases[phase].lastViewport, phase).toEqual(resolution);
+      if (minimumFps > 0) {
+        expect.soft(phases[phase].fps, phase).toBeGreaterThanOrEqual(minimumFps);
+        expect.soft(phases[phase].p95Ms, phase).toBeLessThanOrEqual(Math.round(10000 / minimumFps) / 10);
+        expect.soft(phases[phase].longFrames, phase).toBe(0);
+      }
     }
   });
 }

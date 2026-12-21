@@ -13,6 +13,10 @@ type CloudUniforms = ReturnType<typeof createCloudField>["uniforms"];
 // The four portal lamps have short, non-overlapping ranges. Three computes
 // visibility during attenuation, before the metal / glass BRDF is evaluated.
 const localLighting = T.ShaderChunk.lights_fragment_begin
+  .replace("getDirectionalLightInfo( directionalLight, directLight );", `
+    getDirectionalLightInfo( directionalLight, directLight );
+    directLight.visible = dot(geometryNormal, directLight.direction) > 0.;
+  `)
   .replace("getPointLightInfo( pointLight, geometryPosition, directLight );", `
     {
       vec3 delta = pointLight.position - geometryPosition;
@@ -22,6 +26,11 @@ const localLighting = T.ShaderChunk.lights_fragment_begin
     }
   `)
   .replaceAll("RE_Direct( directLight,", "if (directLight.visible) RE_Direct( directLight,");
+
+// Keep PCF's per-pixel kernel in screen coordinates across different strips.
+const shadowMap = T.ShaderChunk.shadowmap_pars_fragment.replaceAll(
+  "interleavedGradientNoise( gl_FragCoord.xy )", "interleavedGradientNoise( gl_FragCoord.xy + atlasOffset )",
+);
 
 const cloudShadow = /* glsl */ `
   ${cloudFlowGLSL}
@@ -125,6 +134,7 @@ export function landscape(parent: T.Object3D, compact: boolean, weather: Weather
         atlasShadowPoint = (modelMatrix * shadowPoint).xz;
       `);
       shader.fragmentShader = shader.fragmentShader
+        .replace("#include <shadowmap_pars_fragment>", shadowMap)
         .replace("#include <lights_fragment_begin>", localLighting)
         .replace("#include <common>", `
         #include <common>

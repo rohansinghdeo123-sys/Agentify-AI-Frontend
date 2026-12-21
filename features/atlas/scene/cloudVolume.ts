@@ -75,7 +75,8 @@ const fragmentShader = /* glsl */ `
   varying vec3 ray;
 
   float billow(vec3 uv) {
-    return texture(vapor, uv).r;
+    // Single mip volume. Avoid implicit derivatives inside divergent rays.
+    return textureLod(vapor, uv, 0.).r;
   }
 
   // Penumbrae follow the actual platform positions, including the taller mobile
@@ -139,15 +140,20 @@ const fragmentShader = /* glsl */ `
       vec3 uv = (p + vec3(gust.x,0.,gust.y)) * vec3(.017,.022,.017);
       vec3 fold = uv.zxy * 3.26 + flow.zxy * 2.41;
       float curl = billow(fold);
+      vec3 q = uv + flow * .64 + (curl - .5) * .018;
+      float coarseShape = billow(q) * .63 + curl * .235;
+      float profile = h / thickness;
+      float edge = .62 * profile * profile;
+      // Even the maximum detail and erosion, .135 * (1 + .45 * .46),
+      // cannot push these samples into the non-zero density interval.
+      if (coarseShape + .163 < .414 + edge) continue;
       float detail = billow(uv.yzx * 9.8 + flow.yzx * 7.88 + curl * .039);
       #ifdef EDGE_DETAIL
         float erosion = billow(uv * 24. + flow * 20. + detail * .093);
         detail += (erosion - .55) * .46;
       #endif
-      vec3 q = uv + flow * .64 + (curl - .5) * .018;
-      float shape = billow(q) * .63 + curl * .235 + detail * .135;
-      float profile = h / thickness;
-      float density = smoothstep(.414, .625, shape - .62 * profile * profile);
+      float shape = coarseShape + detail * .135;
+      float density = smoothstep(.414, .625, shape - edge);
       if (density < .004) continue;
 
       // Optical thickness along the same back-left light as the architecture.
@@ -181,9 +187,10 @@ export const cloudScatterGLSL = /* glsl */ `
   uniform sampler2D atlasNextVapor;
   uniform float atlasBlend;
   uniform vec2 atlasPixel;
+  uniform vec2 atlasOffset;
   uniform float atlasDay;
   vec3 inCloud(vec3 surface, float depth) {
-    vec2 uv = gl_FragCoord.xy * atlasPixel;
+    vec2 uv = (gl_FragCoord.xy + atlasOffset) * atlasPixel;
     vec4 column = texture2D(atlasVapor, uv);
     if (atlasBlend > 0.) column = mix(column, texture2D(atlasNextVapor, uv), atlasBlend);
     if (column.a < .002) return surface;
@@ -213,16 +220,19 @@ export function createCloudVolume(
   const lens = new T.Matrix4();
   const wind = new T.Vector2();
   let previousTime = -1, frameDuration = 1 / 60;
+  let lastLift = NaN;
   function reset() {
     current = next = band = 0;
     pending = 1;
     previousTime = -1;
+    lastLift = NaN;
   }
   const uniforms = {
     atlasVapor: { value: target.texture },
     atlasNextVapor: { value: target.texture },
     atlasBlend: { value: 0 },
     atlasPixel: { value: new T.Vector2() },
+    atlasOffset: { value: new T.Vector2() },
     atlasDay: daylight,
   };
   const vapor = vaporTexture();
@@ -265,7 +275,8 @@ export function createCloudVolume(
       inputs.worldLift.value.set(world.scale.y, world.position.y);
       inputs.samples.value = moving && !software ? (compact ? 13 : 17) : fullSamples;
       const dt = time - previousTime;
-      const fixed = !software && time > 0 && world.position.y === 0 && field.uniforms.cloudGust.value.z < .001;
+      const calm = !software && time > 0 && field.uniforms.cloudGust.value.z < .001;
+      const fixed = calm && lastLift === world.position.y;
       const reuse = fixed && previousTime >= 0 && dt > 0 && dt < .064 &&
         pose.equals(camera.matrixWorld) && lens.equals(camera.projectionMatrixInverse);
       const buffer = reuse ? buffers[pending] : target;
@@ -289,7 +300,8 @@ export function createCloudVolume(
         buffer.scissorTest = false;
         inputs.cloudAdvection.value = advection;
       }
-      previousTime = fixed ? time : -1;
+      lastLift = world.position.y;
+      previousTime = calm ? time : -1;
       const previous = renderer.getRenderTarget();
       renderer.setRenderTarget(buffer);
       try {

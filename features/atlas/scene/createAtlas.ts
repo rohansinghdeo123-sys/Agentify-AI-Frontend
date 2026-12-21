@@ -2,8 +2,7 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
-import { BokehShader } from "three/addons/shaders/BokehShader.js";
+import { createFrameCache } from "./frameCache";
 import { DESTINATIONS, ROUTE, VIEW, overviewCamera, type Destination, type Point } from "./layout";
 import { palette } from "./primitives";
 import { book, CLOSED_BOOK_CENTER } from "./book";
@@ -39,108 +38,6 @@ type JourneyOptions = {
   onSelect: (id: Destination) => void;
   packedReflections?: Uint16Array | null;
 };
-
-function makeFocusPass(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
-  const depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType);
-  const target = new T.WebGLRenderTarget(1, 1, { depthTexture });
-  const depth = new T.MeshDepthMaterial({ colorWrite: false, side: T.DoubleSide });
-  const pose = new T.Matrix4();
-  const lens = new T.Matrix4();
-  const hidden: T.Object3D[] = [];
-  let color: T.FramebufferTexture | undefined;
-  const uniforms = T.UniformsUtils.clone(BokehShader.uniforms);
-  uniforms.tDepth.value = depthTexture;
-  uniforms.aperture.value = .0014;
-  uniforms.maxblur.value = .008;
-  uniforms.nearClip.value = camera.near;
-  uniforms.farClip.value = camera.far;
-  const material = new T.ShaderMaterial({
-    defines: { ...BokehShader.defines, DEPTH_PACKING: 0 },
-    uniforms,
-    vertexShader: BokehShader.vertexShader,
-    // The MSAA canvas has already been tone mapped and premultiplied.
-    fragmentShader: BokehShader.fragmentShader
-      .replace("gl_FragColor.a = 1.0;", "")
-      .replace("vec4 col = vec4( 0.0 );", `
-        if (abs(dofblur.x) < .00018) {
-          gl_FragColor = texture2D(tColor, vUv);
-          return;
-        }
-        vec4 col = vec4( 0.0 );
-      `),
-    blending: T.NoBlending,
-    premultipliedAlpha: true,
-    depthTest: false,
-    depthWrite: false,
-  });
-  const quad = new FullScreenQuad(material);
-  if (renderer.extensions.has("KHR_parallel_shader_compile")) {
-    // Start linking at selection time, while the camera is still travelling.
-    // Compile only the two new programs. No extra full-size buffers or draws.
-    const geometry = new T.PlaneGeometry(1, 1);
-    const probe = new T.Mesh<T.PlaneGeometry, T.Material>(geometry, material);
-    const previous = renderer.getRenderTarget();
-    try {
-      renderer.compile(probe, camera, scene);
-      probe.material = depth;
-      renderer.setRenderTarget(target);
-      renderer.compile(probe, camera, scene);
-    } finally {
-      renderer.setRenderTarget(previous);
-      geometry.dispose();
-    }
-  }
-  return {
-    render(distance: number) {
-      const { width, height } = renderer.domElement;
-      // The preview holds its camera fixed. Reuse its depth mask until the
-      // lens/pose changes and keep all animated colour on the main pipeline.
-      const resized = !color || width !== target.width || height !== target.height;
-      if (resized) {
-        target.setSize(width, height);
-        color?.dispose();
-        color = new T.FramebufferTexture(width, height);
-        color.minFilter = color.magFilter = T.LinearFilter;
-        uniforms.tColor.value = color;
-      }
-      uniforms.aspect.value = width / height;
-      uniforms.focus.value = distance;
-      if (resized || !pose.equals(camera.matrixWorld) || !lens.equals(camera.projectionMatrix)) {
-        pose.copy(camera.matrixWorld);
-        lens.copy(camera.projectionMatrix);
-        const original = scene.overrideMaterial;
-        const shadow = renderer.shadowMap.needsUpdate;
-        try {
-          renderer.shadowMap.needsUpdate = false;
-          scene.traverseVisible(part => {
-            if ((part instanceof T.Mesh || part instanceof T.Sprite || part instanceof T.Points)
-              && !part.material.depthWrite) hidden.push(part);
-          });
-          for (const part of hidden) part.visible = false;
-          scene.overrideMaterial = depth;
-          renderer.setRenderTarget(target);
-          renderer.render(scene, camera);
-        } finally {
-          renderer.setRenderTarget(null);
-          renderer.shadowMap.needsUpdate = shadow;
-          scene.overrideMaterial = original;
-          for (const part of hidden) part.visible = true;
-          hidden.length = 0;
-        }
-      }
-      renderer.render(scene, camera);
-      renderer.copyFramebufferToTexture(color!);
-      quad.render(renderer);
-    },
-    dispose() {
-      color?.dispose();
-      depth.dispose();
-      quad.dispose();
-      material.dispose();
-      target.dispose();
-    },
-  };
-}
 
 const plaqueOffsets = [
   new T.Vector3(0, .26, 2.03),
@@ -211,7 +108,7 @@ export function createAtlas(
   onAvailabilityChange: (available: boolean) => void,
   journey: JourneyOptions,
 ): AtlasRuntime {
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+  const renderer = new T.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });
   const gl = renderer.getContext();
   const viewportLimit = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
   const maxBufferSide = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number, viewportLimit[0], viewportLimit[1]);
@@ -221,7 +118,8 @@ export function createAtlas(
   const compact = software || matchMedia("(pointer: coarse)").matches || surface.clientWidth < 900;
   renderer.setClearColor(0, 0);
   renderer.outputColorSpace = T.SRGBColorSpace;
-  renderer.toneMapping = T.ACESFilmicToneMapping;
+  // The multisampled scene target applies ACES before blending. Only the final copy goes to the canvas.
+  renderer.toneMapping = T.NoToneMapping;
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = !software;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -231,7 +129,9 @@ export function createAtlas(
   canvas.style.transformOrigin = "left bottom";
 
   const scene = new T.Scene();
-  const fog = new T.FogExp2(0x466871, .015);
+  // Three mixes fog after output encoding. Preserve the original numerical
+  // sRGB values when these uniforms are uploaded to a linear render target.
+  const fog = new T.FogExp2(new T.Color().setHex(0x466871, T.LinearSRGBColorSpace), .015);
   scene.fog = fog;
   const reflection = !software && journey.packedReflections ? atlasReflectionTexture(journey.packedReflections) : null;
   let environment = software || reflection ? null : makeEnvironment(renderer);
@@ -337,7 +237,6 @@ export function createAtlas(
     return pickable;
   });
   const compassAngle = north.rotation.y;
-  let focusPass: ReturnType<typeof makeFocusPass> | undefined;
   let selected = -1;
   let hovered = -1;
   let recommended = -1;
@@ -389,6 +288,10 @@ export function createAtlas(
       air.applyWeather(part.material);
     }
   });
+
+  const frames = createFrameCache(renderer, scene, camera, air.volume.uniforms.atlasOffset.value,
+    !software && !/NVIDIA|Radeon RX|Apple M/i.test(gpu));
+  const depthFocus = !software && renderer.extensions.has("EXT_color_buffer_float");
 
   function aim(eye: T.Vector3, look: T.Vector3) {
     camera.position.copy(eye);
@@ -562,8 +465,11 @@ export function createAtlas(
       lamps[index].intensity = world.visible ? 15 + 21 * energy : 0;
     });
     try {
-      syncResolution(interactive);
-      renderScene();
+      // Intro and zoom can finish during this very tick. Seed the stationary
+      // history only after restoring the full viewport on that same frame.
+      const cameraMoving = introElapsed !== null || !!flight || orbiting;
+      syncResolution(cameraMoving);
+      renderScene(cameraMoving);
       if (air.sky.mesh.visible && canvas.dataset.atlasSky !== "live") canvas.dataset.atlasSky = "live";
       if (restoring) {
         restoring = false;
@@ -585,16 +491,15 @@ export function createAtlas(
     if (introElapsed !== null || flight || orbiting || now < ambienceUntil || atmospheric) invalidate();
   }
 
-  function renderScene() {
-    air.volume.render(renderer, camera, world, viewport,
-      introElapsed !== null || !!flight || orbiting, reduced ? -1 : atmosphereTime);
+  function renderScene(moving: boolean) {
+    air.volume.render(renderer, camera, world, viewport, moving, reduced ? -1 : atmosphereTime);
     const updatesShadows = renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate;
-    if (focusPass && selected >= 0 && !flight && !reduced) {
+    let focusDistance = 0;
+    if (depthFocus && camera.aspect >= 1.12 && !coarse && selected >= 0 && !flight && !reduced) {
       camera.getWorldDirection(viewDirection);
-      focusPass.render(projected.subVectors(centers[selected], camera.position).dot(viewDirection));
-    } else {
-      renderer.render(scene, camera);
+      focusDistance = projected.subVectors(centers[selected], camera.position).dot(viewDirection);
     }
+    frames.render(viewport.x, viewport.y, reduced || moving, focusDistance);
     if (updatesShadows) shadowProfile = introElapsed === null || introElapsed >= ATLAS_REVEAL_MS ? profileRise : 0;
   }
 
@@ -702,6 +607,9 @@ export function createAtlas(
     const fullWidth = Math.floor(width * native), fullHeight = Math.floor(height * native);
     if (canvas.width !== fullWidth || canvas.height !== fullHeight) {
       renderer.setSize(fullWidth, fullHeight, false);
+      const peak = atlasPixelRatio(width, height, devicePixelRatio, maxBufferSide,
+        { software, compact: coarse, moving: true, motionScale: 1 });
+      frames.sizeMotion(Math.max(1, Math.floor(width * peak)), Math.max(1, Math.floor(height * peak)));
       viewport.set(0, 0);
     }
     // Keep the GPU allocation stable. Reduce only the rendered rectangle on
@@ -717,6 +625,10 @@ export function createAtlas(
     if (viewport.x === w && viewport.y === h) return;
     viewport.set(w, h);
     renderer.setViewport(0, 0, w, h);
+    // WebGL clears ignore the viewport. Limit MSAA clears to the active area
+    // while the existing motion viewport is smaller than the canvas.
+    renderer.setScissor(0, 0, w, h);
+    renderer.setScissorTest(w !== fullWidth || h !== fullHeight);
     canvas.style.transform = ratio === native ? "" : `scale(${fullWidth / w},${fullHeight / h})`;
   }
 
@@ -745,10 +657,7 @@ export function createAtlas(
     camera.updateProjectionMatrix();
     coarse = matchMedia("(pointer: coarse)").matches || width < 900;
     motionResolution = Infinity;
-    if (coarse && focusPass) {
-      focusPass.dispose();
-      focusPass = undefined;
-    }
+    frames.reset();
     if (introElapsed === null) {
       world.scale.y = profileRise;
       entranceLights.scale.copy(world.scale);
@@ -894,10 +803,6 @@ export function createAtlas(
     labelsDirty = true;
     hovered = -1;
     const { eye: toEye, look: toTarget } = !id || reduced ? overviewPose(previousOverview) : focusPose(next);
-    const wide = camera.aspect >= 1.12;
-    if (id && wide && !coarse && !software && !reduced && !focusPass && renderer.extensions.has("EXT_color_buffer_float")) {
-      focusPass = makeFocusPass(renderer, scene, camera);
-    }
     controls.enabled = false;
     if (reduced) {
       aim(toEye, toTarget);
@@ -936,13 +841,14 @@ export function createAtlas(
   }
 
   function preferences(daylight: boolean, reducedMotion: boolean) {
+    frames.reset();
     air.daylight.value = Number(daylight);
     air.starField.visible = !daylight;
     air.setCloudDaylight(daylight);
     fill.intensity = daylight ? 1.40 : .97;
     fill.color.setHex(daylight ? 0xe2f4ff : 0x9bbfee);
     fill.groundColor.setHex(daylight ? 0x69969e : 0x23304c);
-    fog.color.setHex(daylight ? 0xaccfe0 : 0x31517a);
+    fog.color.setHex(daylight ? 0xaccfe0 : 0x31517a, T.LinearSRGBColorSpace);
     fog.density = daylight ? .012 : .014;
     key.color.setHex(daylight ? 0xffebc9 : 0xffd29b);
     key.intensity = daylight ? 2.25 : 1.38;
@@ -1026,6 +932,7 @@ export function createAtlas(
   }
 
   function visibilityChanged() {
+    frames.reset();
     lastMotionFrame = 0;
     lastFrame = 0;
     invalidate();
@@ -1038,18 +945,23 @@ export function createAtlas(
     try {
       if (introRequested && !reduced) {
         if (!software) {
-          // Upload the settled world before revealing the live Atlas. Shader
-          // compilation alone leaves the geometry upload for its first reveal.
-          // Use the actual screen program variants. A separate linear target
-          // recompiles every material and never warms the display shaders.
+          // Warm display programs and upload both hidden and visible assets
+          // before running the animation clock.
+          syncResolution(false);
           renderer.setViewport(0, 0, 32, 32);
           renderer.setScissor(0, 0, 32, 32);
           renderer.setScissorTest(true);
           try {
             air.volume.render(renderer, camera, world);
-            renderer.render(scene, camera);
+            air.setBookPassage(bookRest, 1);
+            air.moveClouds(0, 0, false);
+            flyGuide(camera, 1300 - ATLAS_BOOK_ENTRANCE_MS, anchors, profileRise, 0);
+            frames.render(32, 32, true, 0);
+            frames.prime(depthFocus && !coarse);
+            air.setBookPassage(null, 0);
             shadowProfile = profileRise;
           } finally {
+            flyGuide(camera, null, anchors, profileRise, 0);
             renderer.setScissorTest(false);
             viewport.set(0, 0);
           }
@@ -1065,8 +977,7 @@ export function createAtlas(
   function contextRestored() {
     viewport.set(0, 0);
     air.volume.reset();
-    focusPass?.dispose();
-    focusPass = undefined;
+    frames.reset();
     environment?.dispose();
     environment = software || reflection ? null : makeEnvironment(renderer);
     scene.environment = reflection ?? environment?.texture ?? null;
@@ -1097,7 +1008,7 @@ export function createAtlas(
   reset();
   renderer.shadowMap.needsUpdate = true;
   const shaderWarmup = !software && renderer.extensions.has("KHR_parallel_shader_compile")
-    ? renderer.compileAsync(scene, camera)
+    ? frames.warm()
     : Promise.resolve();
   const warmupLimit = new Promise<void>((resolve) => { warmupTimer = window.setTimeout(resolve, 900); });
   const warmup = Promise.race([Promise.all([textures, air.textures, shaderWarmup]), warmupLimit]);
@@ -1158,7 +1069,7 @@ export function createAtlas(
       air.field.uniforms.cloudFlow.value.dispose();
       air.cloudMap.dispose();
       air.volume.dispose();
-      focusPass?.dispose();
+      frames.dispose();
       key.shadow.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

@@ -144,7 +144,7 @@ export function pathway(parent: T.Object3D, p: Palette) {
   const trail = mesh(group, ribbon(curve, -.76, .76, .046), new T.ShaderMaterial({
     vertexShader: trailVertex, fragmentShader: trailFragment,
     uniforms: { progress: lightProgress, time: lightTime },
-    transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
+    transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, forceSinglePass: true,
   }));
   const spark = mesh(group, new T.OctahedronGeometry(.115), p.lamp);
   trail.visible = spark.visible = false;
