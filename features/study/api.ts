@@ -676,7 +676,9 @@ export interface NoteTeachingBlock {
   level?: string;
   source_type?: NotesSourceType;
   source_refs?: NoteSourceReference[];
-  derivation?: "reviewed_teacher_explanation" | "reviewed_worked_practice" | "ai_explanation";
+  derivation?: "reviewed_teacher_explanation" | "reviewed_worked_practice" | "ai_explanation" | "ncert_derived" | "supplementary_example" | "approved_section_index";
+  expansion_parts?: Array<Pick<NoteTeachingBlock, "text" | "derivation">>;
+  problem?: string;
   worked_steps?: string[];
   table?: { headers: string[]; rows: string[][] };
   interrupt_type?: string;
@@ -689,6 +691,8 @@ export interface NoteTeachingBlock {
 
 export interface NotePage {
   id: string; title: string; text: string; source?: string; source_pages?: number[];
+  pdf_evidence?: Array<{section_id: string; section_title?: string; source_pages?: number[]; excerpt?: string}>;
+  source_limitations?: string[];
   teaching_format?: string; source_concept_id?: string; page_number?: number;
   blocks?: NoteTeachingBlock[];
   source_type?: NotesSourceType;
@@ -778,6 +782,7 @@ export interface ChapterNotes {
   saved_page?: number;
   proficiency?: string;
   review_required?: Array<{reason: string}>;
+  source_limitations?: string[];
   chapter: {
     slug: string;
     name: string;

@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError } from "@/lib/apiClient";
 import { PLANNING_PROFICIENCY_OPTIONS } from "@/features/planning/contracts";
 import { saveDailyNotesEvent, type DailyNotesFeedback, type DailyNotesTask, type NotePage } from "@/features/study/api";
-import { NoteLearningText, NotesSourceBadge } from "./NoteLearningBlocks";
+import { NoteLearningText } from "./NoteLearningBlocks";
 import ThemedNotePoints from "./ThemedNotePoints";
 import NoteLessonPage, { LessonRecap } from "./NoteLessonPage";
 import { createConversationId } from "@/features/study/conversationUtils";
@@ -18,7 +18,7 @@ const DailyTeachingPoints = memo(ThemedNotePoints);
 const teaching = {
   foundation: {label: "Build the foundation", detail: "Start with the idea and follow the reasoning before trying the check."},
   apply: {label: "Apply what you know", detail: "Connect the rule to the example, then use the method without looking at the solution."},
-  retrieve: {label: "Recall from memory", detail: "Try the question from memory first. Use the source notes afterward to check the details."},
+  retrieve: {label: "Recall from memory", detail: "Recall the key idea and use it to answer the question. Then check your reasoning against the notes."},
   repair: {label: "Work through a sticking point", detail: "Revisit the key idea from your last check and try it again with the reasoning in view."},
 };
 
@@ -164,9 +164,8 @@ export default function DailyNotes({planId, task, timedOut, usedFullNotes, onOpe
 
   return <article className={styles.card} data-tone={task.recall_only ? 2 : 0}>
     <div className={styles.eyebrow}><span>{task.recall_only ? "Scheduled recall" : lesson.label}</span><span className={styles.badge}>{label}</span></div>
-    {!current ? <NotesSourceBadge type="NCERT" /> : null}
     <h2>{task.title}</h2>
-    <p>{task.recall_only ? "Make a quick attempt from memory, then check your reasoning." : lesson.detail}</p>
+    <p>{task.approach === "retrieve" && !item ? "Explain the key idea from memory, then open the notes to check your reasoning." : lesson.detail}</p>
     {task.needs_more_time ? <p className={styles.sessionScope}>This concept may take longer than the time available. You can pick up from your saved page.</p> : null}
     {task.more_pages && !task.needs_more_time ? <p className={styles.sessionScope}>This session covers part of the topic. The other pages are in Full Notes.</p> : null}
     {guidedFirst && showLesson && notes}

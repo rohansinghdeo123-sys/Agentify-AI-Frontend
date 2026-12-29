@@ -2,7 +2,7 @@
 import { LegacyNotesContent } from "./LegacyNotes";
 import { useAuth } from "@/context/AuthContext";
 import { getChapterNotes, getStudyLabContext, recordStudyRouteHeartbeat, StudyApiError, type ChapterNotes, type NotePage } from "@/features/study/api";
-import NoteLessonPage from "@/components/study/NoteLessonPage";
+import NoteLessonPage, { SourceLimitations } from "@/components/study/NoteLessonPage";
 import DailyNotes, { useDailyNotesActivity } from "@/components/study/DailyNotes";
 import noteStyles from "@/components/study/topic-notes.module.css";
 import { LoadingState } from "@/components/ui/Polished";
@@ -28,6 +28,7 @@ export default function StudyNotesPage() {
 
 function hasReadableNotes(notes: ChapterNotes | null): notes is ChapterNotes {
   if (!notes) return false;
+  if (!notes.pages?.length && notes.source_limitations?.length) return true;
   if (notes.resolution==="review_required") return true;
   if (notes.resolution==="topic_choice") return Boolean(notes.topic_options?.length && notes.topic_options.every(option=>option.id && option.title));
   if (notes.pages?.length) return new Set(notes.pages.map(page=>page.id)).size===notes.pages.length && notes.pages.every(page => page.id && (page.text?.trim() || page.blocks?.some(block=>block.text?.trim()) || page.interrupts?.some(interrupt=>interrupt.question?.trim() || interrupt.activity?.trim()) || page.questions?.some(question=>question.question?.trim())));
@@ -79,7 +80,7 @@ function NotesSessionTimer({deadline, onExpire}: {
     };
   }, [deadline, onExpire]);
 
-  return <p role="timer" className={`${noteStyles.sessionPortion} ${noteStyles.countdown}`}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} remaining</p>;
+  return <p role="timer" className={`${noteStyles.sessionPortion} ${noteStyles.countdown}`}>Study session · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} remaining</p>;
 }
 
 function TopicNotesReader() {
@@ -330,10 +331,10 @@ function TopicNotesReader() {
       })}</ul>
     </section>
   </div>;
-  if (notes?.resolution==="review_required") return <div className={`${styles.notesContainer} ${noteStyles.reader}`}>
+  if (notes && (notes.resolution==="review_required" || (!notes.pages?.length && notes.source_limitations?.length))) return <div className={`${styles.notesContainer} ${noteStyles.reader}`}>
     <header className={styles.notesHeader}><Link href="/dashboard/planning/active">Return to Planning</Link><div><p>{notes.chapter.name}</p><h1>{notes.topic_title || "Source review needed"}</h1></div></header>
     <section className={noteStyles.sourceReview} aria-label="Source review needed"><h2>This topic needs a source review</h2><p>Verified teaching content is not ready for this topic. Missing or conflicting source information needs review before the notes can be shown safely.</p>
-      {notes.review_required?.length ? <ul>{notes.review_required.map((item,index)=><li key={index}><NoteLearningText text={item.reason} /></li>)}</ul> : null}
+      <SourceLimitations reasons={[...(notes.source_limitations || []), ...(notes.review_required || []).map(item => item.reason)]} />
       <div className={noteStyles.navigation}><button onClick={retryLoad}>Retry loading notes</button><Link href="/dashboard/planning/active">Choose a topic in Planning</Link></div>
     </section>
   </div>;
@@ -345,6 +346,7 @@ function TopicNotesReader() {
       {notes?.topic_read ? <p>Topic read</p> : null}
       {notes?.proficiency && (!notes.daily || showFull) ? <p>{({new_to_it:"Learning for the first time",know_the_basics:"Know the basics",mostly_confident:"Mostly confident"} as Record<string,string>)[notes.proficiency] || "Learning for the first time"}{notes.learning_depth ? ` · ${notes.learning_depth.replaceAll("_"," ")}` : ""}</p> : null}
     </div></header>
+    <SourceLimitations reasons={notes?.source_limitations} />
     {error ? <div className={noteStyles.sessionPortion} role="alert"><p>{error}</p><button className={noteStyles.markRead} onClick={()=>void retryProgress()}>Retry saving progress</button></div> : null}
     {notes?.progress_rebased ? <p className={noteStyles.sessionPortion} role="status">These notes have been updated. Your reading position has been matched where possible, and page completion follows the updated notes.</p> : null}
     {finishOutcome === "sequence_read" ? <p role="status" className={noteStyles.sessionPortion}>You’ve read all the topics in this sequence.</p> :
@@ -357,7 +359,7 @@ function TopicNotesReader() {
     </nav>}
     {daily && <section aria-label="Today’s notes" hidden={showFull} className={noteStyles.dailyNotes}>
       {daily.tasks.some(task => task.pages?.length) ? <p className={noteStyles.sessionScope}>
-        {Math.ceil(daily.budget_minutes)} min allocated to this lesson. Today’s teaching level follows your learning checks.
+        Today’s reading plan covers {daily.budget_minutes < 1 ? "less than a minute" : `about ${Math.round(daily.budget_minutes)} min`} of study. Your learning checks guide the level of each lesson.
       </p> : null}
       {daily.tasks.map(task => <DailyNotes key={`${daily.id}:${task.skill_id}`} planId={daily.id}
         task={task} timedOut={timeUp || Boolean(finishOutcome)} usedFullNotes={usedFull}

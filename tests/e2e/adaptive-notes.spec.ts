@@ -24,6 +24,58 @@ const lesson: ChapterNotes = {
 };
 const url = `/dashboard/study/notes/${lesson.chapter.slug}?topic=${lesson.topic_id}&classLevel=Class+8&subject=Science`;
 
+test("today and full notes keep teaching, supporting examples and PDF evidence distinct", async ({page}, testInfo) => {
+  await installWorkspaceMocks(page);
+  const first: NotePage = {
+    ...pages[0], title:"Physical changes", objective:"Describe what stays the same when matter changes state.",
+    pdf_evidence:[{section_id:"states", section_title:"States of matter", source_pages:[2], excerpt:"Water can exist as ice."}],
+    blocks:[
+      {kind:"definition", text:"A physical change preserves the composition of a substance.", derivation:"ncert_derived"},
+      {kind:"explanation", text:"The substance remains water even as the arrangement of molecules changes.", derivation:"ai_explanation"},
+      {kind:"example", text:"Freezing water changes its state from liquid to solid.", derivation:"supplementary_example"},
+    ],
+  };
+  const payload: ChapterNotes = {...lesson, pages:[first, pages[1]], review_required:[], daily:{
+    id:"d".repeat(64), study_date:"2026-12-20", budget_minutes:5, tasks:[{
+      skill_id:"physical_states", title:"Physical states", mode:"new_to_it", approach:"foundation",
+      recall_only:false, page_id:first.id, pages:[first], more_pages:true, blocks:[], read:false, check:null, feedback:null,
+    }],
+  }};
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`, route=>route.fulfill({headers, json:payload}));
+  await page.goto(url);
+  await expect(page.getByText(/Today’s reading plan covers about 5 min/)).toBeVisible();
+  await expect(page.getByText("20–30 min · Topic duration")).toBeVisible();
+  await expect(page.getByText("Page 1 of 1",{exact:true})).toBeVisible();
+  for (const view of ["Today’s notes", "Full notes"]) {
+    if (view === "Full notes") {
+      await page.getByRole("button",{name:view,exact:true}).click();
+      await expect(page.getByText("Page 1 of 2",{exact:true})).toBeVisible();
+    }
+    const reader = page.locator("article:visible");
+    await expect(reader.getByText(first.objective!)).toBeVisible();
+    await expect(reader.getByText("NCERT concept",{exact:true})).toBeVisible();
+    await expect(reader.getByText("AI explanation based on NCERT",{exact:true})).toBeVisible();
+    await expect(reader.getByText("Supplementary example",{exact:true})).toBeVisible();
+    await expect(reader.getByText("Water can exist as ice.")).toBeHidden();
+    await reader.getByText("NCERT textbook references",{exact:true}).click();
+    await expect(reader.getByText("States of matter · PDF page 2")).toBeVisible();
+    await expect(reader.locator("blockquote")).toHaveText("Water can exist as ice.");
+    await page.screenshot({path:testInfo.outputPath(view === "Full notes" ? "full.png" : "daily.png"),fullPage:true});
+  }
+});
+
+test("missing PDF evidence shows the reason and never invents references", async ({page}) => {
+  await installWorkspaceMocks(page);
+  const reason = "This chapter’s NCERT PDF could not be verified.";
+  await page.route(`${WORKSPACE_TEST_BACKEND}/notes/**`,route=>route.fulfill({headers,json:{
+    ...lesson, pages:[], source_limitations:[reason], review_required:[],
+  }}));
+  await page.goto(url);
+  await expect(page.getByText(reason)).toBeVisible();
+  await expect(page.getByText(/PDF page/)).toHaveCount(0);
+  await expect(page.getByText("Notes could not open")).toHaveCount(0);
+});
+
 test("the notes countdown preserves page controls until the study session expires", async ({ page }) => {
   await installWorkspaceMocks(page);
   const now = Date.now();

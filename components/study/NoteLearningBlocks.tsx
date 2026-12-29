@@ -8,7 +8,7 @@ export function NoteLearningText({text}:{text:string}) {
 }
 
 export function notesSourceLabel(type?: NotesSourceType) {
-  return type ? "NCERT" : "";
+  return type === "NCERT" ? "NCERT" : "";
 }
 
 export function NotesSourceBadge({type}:{type?:NotesSourceType}) {
@@ -31,6 +31,8 @@ export function PatternInterrupt({interrupt}:{interrupt:NoteInterrupt}) {
     {interrupt.derivation === "reviewed_practice" ? <span className={styles.provenance}>NCERT-based practice</span> : null}
     <div className={styles.teachingText}><NoteLearningText text={interrupt.question || interrupt.activity || ""} /></div>
     {interrupt.hint ? <details><summary>Show a hint</summary><div className={styles.teachingText}><NoteLearningText text={interrupt.hint} /></div></details> : null}
-    {answer ? <details><summary>Reveal the explanation</summary><div className={styles.teachingText}><NoteLearningText text={answer} /></div></details> : null}
+    {answer ? <details><summary>Reveal the explanation</summary><div className={styles.teachingText}><NoteLearningText text={answer} />
+      {interrupt.explanation && interrupt.explanation !== answer ? <p><NoteLearningText text={interrupt.explanation} /></p> : null}
+    </div></details> : null}
   </aside>;
 }
